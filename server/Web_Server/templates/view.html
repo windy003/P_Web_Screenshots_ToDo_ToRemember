@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>{{ key }} - {{ filename }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_version }}">
 </head>
@@ -95,16 +95,13 @@
     var SWIPE_THRESHOLD = 50;
     var swipeStart = null;
 
-    // 双指放大之后(页面通过 visualViewport 报告缩放比例),单指拖动是在平移
-    // 放大后的画面,不能再当成"滑动切图"来处理,否则想挪动画面就会跳到别的图。
-    function isPageZoomed() {
-      return !!(window.visualViewport && window.visualViewport.scale > 1.01);
-    }
-
-    // ---- 双击放大/缩小:双击图片的某个位置就把那里放大,再双击一次还原。
-    // 用 CSS transform 缩放图片本身,不改页面布局,也不会影响悬浮面板的定位。
+    // ---- 双击放大/缩小、双指捏合缩放:都作用在图片本身(CSS transform),
+    // 不使用 WebView 的整页缩放,避免两套缩放互相打架——整页缩放打开后,
+    // 双击把图片放大 2.5 倍,再双指捏合缩小只能把网页缩回 1 倍,图片仍然
+    // 停在 2.5 倍,看起来就是"只能放大,缩不回去"。
     // 放大后单指拖动改为平移画面(见下面的 touchmove),不再触发左右滑动切图。 ----
     var ZOOM_SCALE = 2.5;
+    var MAX_ZOOM = 5;
     var PAN_THRESHOLD = 6;
     var zoomScale = 1;
     var zoomX = 0;
@@ -168,10 +165,8 @@
     var suppressTapUntil = 0;
 
     img.addEventListener("click", function (e) {
-      // 刚拖动平移过画面,浏览器可能补发一个 click,不要当成点按。
+      // 刚拖动平移/捏合缩放过渡画面,浏览器可能补发一个 click,不要当成点按。
       if (Date.now() < suppressTapUntil) return;
-      // 已经双指放大了网页本身时,双击交给系统处理,避免两套缩放互相打架。
-      if (isPageZoomed()) return;
       var now = Date.now();
       if (now - lastTapTime < DOUBLE_TAP_MS &&
           Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY) < DOUBLE_TAP_DIST) {
@@ -191,35 +186,76 @@
     });
 
     var panStart = null;
+    var pinchStart = null;
 
+    // 双指捏合直接缩放图片本身(和双击放大共用同一套 transform),缩放范围
+    // 1 ~ MAX_ZOOM 倍:双击放大到 2.5 倍之后再捏合,可以接着放大,也可以
+    // 一路缩回 1 倍。两根手指的中点作为缩放中心,同时支持双指平移画面。
     viewerFull.addEventListener("touchstart", function (e) {
-      if (panel.contains(e.target) || isPageZoomed()) {
+      if (panel.contains(e.target)) {
         swipeStart = null;
         panStart = null;
+        pinchStart = null;
+        return;
+      }
+      if (e.touches.length === 2) {
+        var a = e.touches[0];
+        var b = e.touches[1];
+        var rect = viewerFull.getBoundingClientRect();
+        var cx = rect.left + rect.width / 2;
+        var cy = rect.top + rect.height / 2;
+        var midX = (a.clientX + b.clientX) / 2;
+        var midY = (a.clientY + b.clientY) / 2;
+        pinchStart = {
+          dist: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+          scale: zoomScale,
+          // 两指中点下方的图片位置(相对图片中心、按未缩放的坐标记录),
+          // 捏合过程中让这个点始终停在中点下面。
+          px: (midX - cx - zoomX) / zoomScale,
+          py: (midY - cy - zoomY) / zoomScale
+        };
+        panStart = null;
+        swipeStart = null;
+        img.classList.add("panning");
+        return;
+      }
+      pinchStart = null;
+      if (e.touches.length !== 1) {
+        panStart = null;
+        swipeStart = null;
         return;
       }
       if (isImageZoomed()) {
-        // 图片已被双击放大:单指拖动平移画面。
-        if (e.touches.length !== 1) {
-          panStart = null;
-          img.classList.remove("panning");
-          return;
-        }
+        // 图片已被放大:单指拖动平移画面。
         var p = e.touches[0];
         panStart = { x: p.clientX, y: p.clientY, startX: zoomX, startY: zoomY, moved: false };
         swipeStart = null;
         return;
       }
       panStart = null;
-      if (e.touches.length !== 1) {
-        swipeStart = null;
-        return;
-      }
       var t = e.touches[0];
       swipeStart = { x: t.clientX, y: t.clientY };
     }, { passive: true });
 
     viewerFull.addEventListener("touchmove", function (e) {
+      if (pinchStart) {
+        if (e.touches.length < 2) return;
+        var a = e.touches[0];
+        var b = e.touches[1];
+        var dist = Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+        var rect = viewerFull.getBoundingClientRect();
+        var cx = rect.left + rect.width / 2;
+        var cy = rect.top + rect.height / 2;
+        var midX = (a.clientX + b.clientX) / 2;
+        var midY = (a.clientY + b.clientY) / 2;
+        zoomScale = clamp(pinchStart.scale * dist / pinchStart.dist, 1, MAX_ZOOM);
+        zoomX = midX - cx - pinchStart.px * zoomScale;
+        zoomY = midY - cy - pinchStart.py * zoomScale;
+        clampImagePan();
+        applyImageZoom();
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
       if (!panStart || e.touches.length !== 1) return;
       var t = e.touches[0];
       var dx = t.clientX - panStart.x;
@@ -237,6 +273,20 @@
     }, { passive: false });
 
     viewerFull.addEventListener("touchend", function (e) {
+      if (pinchStart) {
+        // 松开一根手指就结束捏合;缩到接近原始大小时直接归位,
+        // 免得留下一点点偏移、看起来像没对齐。
+        pinchStart = null;
+        img.classList.remove("panning");
+        if (zoomScale <= 1.01) {
+          zoomOut();
+        }
+        // 捏合结束后浏览器通常会补发 click,别把它当成点按/双击。
+        suppressTapUntil = Date.now() + 400;
+        panStart = null;
+        swipeStart = null;
+        return;
+      }
       if (panStart) {
         var panned = panStart.moved;
         panStart = null;
@@ -245,7 +295,7 @@
         swipeStart = null;
         return;
       }
-      if (!swipeStart || isPageZoomed()) {
+      if (!swipeStart) {
         swipeStart = null;
         return;
       }
@@ -263,6 +313,7 @@
 
     viewerFull.addEventListener("touchcancel", function () {
       panStart = null;
+      pinchStart = null;
       swipeStart = null;
       img.classList.remove("panning");
     });
