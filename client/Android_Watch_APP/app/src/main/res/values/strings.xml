@@ -1,0 +1,33 @@
+<resources>
+    <string name="app_name">截图待办</string>
+    <string name="tile_name">大/小/待 计数</string>
+
+    <string name="label_big">大</string>
+    <string name="label_small">小</string>
+    <string name="label_todo">待</string>
+
+    <string name="count_unknown">–</string>
+    <string name="refresh">刷新</string>
+    <string name="refreshing">刷新中…</string>
+    <string name="refreshed">已刷新</string>
+    <string name="refresh_failed">刷新失败</string>
+
+    <string name="status_never">尚未刷新</string>
+    <string name="status_updated">更新于 %1$s</string>
+    <string name="status_offline">离线 · 上次 %1$s</string>
+    <string name="status_failed">连接失败,请检查服务器设置</string>
+
+    <string name="settings_entry">服务器设置</string>
+    <string name="settings_title">服务器设置</string>
+    <string name="settings_hint">运行 Flask 服务的电脑地址,例如\nhttp://192.168.2.56:5011</string>
+    <string name="settings_hint_url">服务器地址</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_reset">恢复默认地址</string>
+    <string name="settings_saved">已保存</string>
+    <string name="settings_invalid">地址不能为空</string>
+
+    <string name="tile_refresh">刷新</string>
+    <string name="tile_footer_updated">更新于 %1$s</string>
+    <string name="tile_footer_offline">离线 · 更新于 %1$s</string>
+    <string name="tile_footer_never">尚未刷新</string>
+</resources>

@@ -11,4 +11,11 @@ client/android/local.properties
 client/android/.idea/
 client/android/*.iml
 client/android/captures/
+Client/Android_Watch_APP/.gradle/
+Client/Android_Watch_APP/build/
+Client/Android_Watch_APP/app/build/
+Client/Android_Watch_APP/local.properties
+Client/Android_Watch_APP/.idea/
+Client/Android_Watch_APP/*.iml
+Client/Android_Watch_APP/captures/
 server/Move_To_3_Days_Later_Script/release_state.json
