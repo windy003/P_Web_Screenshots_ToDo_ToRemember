@@ -30,4 +30,6 @@
     <string name="tile_footer_updated">更新于 %1$s</string>
     <string name="tile_footer_offline">离线 · 更新于 %1$s</string>
     <string name="tile_footer_never">尚未刷新</string>
+    <string name="tile_clock_label">当前时间</string>
+    <string name="tile_clock_static">当前时间 %1$s</string>
 </resources>

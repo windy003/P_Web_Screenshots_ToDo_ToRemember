@@ -2,6 +2,7 @@ package com.toremember.watch
 
 import android.content.Context
 import android.text.format.DateFormat
+import android.util.Log
 import androidx.concurrent.futures.CallbackToFutureAdapter
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders
@@ -13,12 +14,18 @@ import androidx.wear.protolayout.LayoutElementBuilders.VERTICAL_ALIGN_CENTER
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.TypeBuilders
+import androidx.wear.protolayout.expression.DynamicBuilders
 import androidx.wear.tiles.EventBuilders
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
+import java.text.DateFormatSymbols
+import java.text.SimpleDateFormat
+import java.time.ZoneId
 import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -36,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class TodoTileService : TileService() {
 
     companion object {
+        private const val TAG = "TodoTileService"
         private const val FRESHNESS_INTERVAL_MS = 60_000L
         private const val STALE_AFTER_MS = 60_000L
         private const val FETCH_TIMEOUT_MS = 3000
@@ -76,9 +84,12 @@ class TodoTileService : TileService() {
                             appContext, fresh.big, fresh.small, fresh.todo
                         )
                         requestUpdate(appContext)
+                    } else {
+                        Log.w(TAG, "刷新失败:无法从服务器获取数量")
                     }
                 } catch (t: Throwable) {
                     // 网络/解析异常:保持缓存,不打扰用户
+                    Log.w(TAG, "刷新失败", t)
                 } finally {
                     refreshing.set(false)
                 }
@@ -140,6 +151,7 @@ class TodoTileService : TileService() {
         return try {
             buildTile(context, cached)
         } catch (t: Throwable) {
+            Log.e(TAG, "构建 Tile 布局失败,改用兜底布局", t)
             buildFallbackTile(context)
         }
     }
@@ -246,6 +258,8 @@ class TodoTileService : TileService() {
             .addContent(refreshButton)
             .addContent(spacer(4f))
             .addContent(footerText(context, cached))
+            .addContent(spacer(2f))
+            .addContent(clockRow(context))
             .build()
 
         return LayoutElementBuilders.Box.Builder()
@@ -319,9 +333,110 @@ class TodoTileService : TileService() {
         return text(footer, 10f, COLOR_TEXT_SECONDARY)
     }
 
+    /**
+     * 底部实时时钟:静态的"当前时间" + 每秒自动跳动的 HH:mm:ss。
+     *
+     * 动态表达式由系统每秒求值,不会唤醒 app,也不需要让 Tile 每秒重绘
+     * (freshness 仍为 60 秒,只用来刷新计数和"更新于"时间)。
+     *
+     * 注意:照抄已验证可用的写法(BatteryTileService):
+     *  - 动态表达式里只放 HH:mm:ss,不要把"当前时间"这种常量前缀拼进去,
+     *    表达式链太长时部分渲染器会只渲染出前缀;
+     *  - 必须给 setLayoutConstraintsForDynamicText 提供 "00:00:00" 这种最宽约束。
+     */
+    private fun clockRow(context: Context): LayoutElementBuilders.LayoutElement {
+        return LayoutElementBuilders.Row.Builder()
+            .setWidth(DimensionBuilders.wrap())
+            .setHeight(DimensionBuilders.wrap())
+            .setVerticalAlignment(VERTICAL_ALIGN_CENTER)
+            .addContent(
+                text(context.getString(R.string.tile_clock_label), 11f, COLOR_TEXT_SECONDARY)
+            )
+            .addContent(hSpacer(4f))
+            .addContent(dynamicClockText(context))
+            .build()
+    }
+
+    /** 静态值兜底(旧渲染器/表达式求值失败时),支持时由系统每秒刷新。 */
+    private fun dynamicClockText(context: Context): LayoutElementBuilders.Text {
+        val is24Hour = DateFormat.is24HourFormat(context)
+        val locale = Locale.getDefault()
+        val staticClock = if (is24Hour) {
+            SimpleDateFormat("HH:mm:ss", locale).format(Date())
+        } else {
+            SimpleDateFormat("hh:mm:ss a", locale).format(Date())
+        }
+
+        val dynamicClock = try {
+            val zone = ZoneId.systemDefault()
+            val now = DynamicBuilders.DynamicInstant.platformTimeWithSecondsPrecision()
+            val twoDigits = DynamicBuilders.DynamicInt32.IntFormatter.Builder()
+                .setMinIntegerDigits(2)
+                .build()
+            val colon = DynamicBuilders.DynamicString.constant(":")
+
+            if (is24Hour) {
+                now.getHour(zone).format(twoDigits)
+                    .concat(colon)
+                    .concat(now.getMinute(zone).format(twoDigits))
+                    .concat(colon)
+                    .concat(now.getSecond(zone).format(twoDigits))
+            } else {
+                // 12 小时制:(hour + 11) % 12 + 1 把 0~23 映射成 1~12
+                val hour = now.getHour(zone)
+                val hour12 = hour.plus(11).rem(12).plus(1)
+                val amPm = DateFormatSymbols.getInstance(locale).amPmStrings
+                val suffix = DynamicBuilders.DynamicString
+                    .onCondition(hour.lt(12))
+                    .use(amPm[0])
+                    .elseUse(amPm[1])
+                hour12.format(twoDigits)
+                    .concat(colon)
+                    .concat(now.getMinute(zone).format(twoDigits))
+                    .concat(colon)
+                    .concat(now.getSecond(zone).format(twoDigits))
+                    .concat(DynamicBuilders.DynamicString.constant(" "))
+                    .concat(suffix)
+            }
+        } catch (t: Throwable) {
+            // 表达式构建失败也不能拖垮整块 Tile:退回静态时间
+            Log.e(TAG, "构建动态时钟失败,退回静态时间", t)
+            null
+        }
+
+        if (dynamicClock == null) {
+            return text(staticClock, 11f, COLOR_TEXT_SECONDARY)
+        }
+
+        val layoutPattern = if (is24Hour) "00:00:00" else "00:00:00 AM"
+        return LayoutElementBuilders.Text.Builder()
+            .setText(
+                TypeBuilders.StringProp.Builder(staticClock)
+                    .setDynamicValue(dynamicClock)
+                    .build()
+            )
+            // 预留最宽情况"00:00:00"的宽度,避免数字每秒变化时布局抖动
+            .setLayoutConstraintsForDynamicText(
+                TypeBuilders.StringLayoutConstraint.Builder(layoutPattern).build()
+            )
+            .setFontStyle(
+                LayoutElementBuilders.FontStyle.Builder()
+                    .setSize(DimensionBuilders.sp(11f))
+                    .setColor(ColorBuilders.argb(COLOR_TEXT_SECONDARY))
+                    .build()
+            )
+            .build()
+    }
+
     private fun spacer(heightDp: Float): LayoutElementBuilders.Spacer =
         LayoutElementBuilders.Spacer.Builder()
             .setHeight(DimensionBuilders.dp(heightDp))
+            .build()
+
+    private fun hSpacer(widthDp: Float): LayoutElementBuilders.Spacer =
+        LayoutElementBuilders.Spacer.Builder()
+            .setWidth(DimensionBuilders.dp(widthDp))
+            .setHeight(DimensionBuilders.dp(1f))
             .build()
 
     private fun launchAction(context: Context, activityClass: Class<*>): ActionBuilders.Action {
