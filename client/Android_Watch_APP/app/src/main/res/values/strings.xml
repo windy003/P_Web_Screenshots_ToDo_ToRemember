@@ -9,11 +9,9 @@
     <string name="count_unknown">–</string>
     <string name="refresh">刷新</string>
     <string name="refreshing">刷新中…</string>
-    <string name="refreshed">已刷新</string>
-    <string name="refresh_failed">刷新失败</string>
 
     <string name="status_never">尚未刷新</string>
-    <string name="status_updated">更新于 %1$s</string>
+    <string name="status_updated">已刷新 %1$s</string>
     <string name="status_offline">离线 · 上次 %1$s</string>
     <string name="status_failed">连接失败,请检查服务器设置</string>
 
@@ -27,9 +25,5 @@
     <string name="settings_invalid">地址不能为空</string>
 
     <string name="tile_refresh">刷新</string>
-    <string name="tile_footer_updated">更新于 %1$s</string>
-    <string name="tile_footer_offline">离线 · 更新于 %1$s</string>
-    <string name="tile_footer_never">尚未刷新</string>
-    <string name="tile_clock_label">当前时间</string>
-    <string name="tile_clock_static">当前时间 %1$s</string>
+    <string name="tile_elapsed_label">距刷新</string>
 </resources>

@@ -70,9 +70,12 @@ class MainActivity : Activity() {
             refreshing = false
             refreshButton.isEnabled = true
             if (result != null) {
+                val now = System.currentTimeMillis()
                 val cached = WatchPrefs.saveCounts(
-                    this@MainActivity, result.big, result.small, result.todo
+                    this@MainActivity, result.big, result.small, result.todo, now
                 )
+                // 小部件上的"距刷新"计时从这里归零
+                WatchPrefs.markRefreshed(this@MainActivity, now)
                 TodoTileService.requestUpdate(this@MainActivity)
                 render(cached, online = true)
             } else {

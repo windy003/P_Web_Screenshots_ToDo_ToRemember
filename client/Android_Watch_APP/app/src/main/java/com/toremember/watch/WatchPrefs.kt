@@ -25,6 +25,7 @@ object WatchPrefs {
     private const val KEY_COUNT_SMALL = "count_small"
     private const val KEY_COUNT_TODO = "count_todo"
     private const val KEY_UPDATED_AT = "updated_at"
+    private const val KEY_LAST_REFRESH_AT = "last_refresh_at"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -59,6 +60,21 @@ object WatchPrefs {
             todo = prefs.getInt(KEY_COUNT_TODO, 0),
             updatedAt = updatedAt,
         )
+    }
+
+    /**
+     * 用户最后一次"手动刷新"(小部件刷新按钮或主界面刷新)的时间,用于小部件上
+     * "距上次刷新"的计时。Tile 的后台自动刷新**不会**更新它。
+     * 返回 0 表示还没有手动刷新过。
+     */
+    fun getLastRefreshAt(context: Context): Long =
+        prefs(context).getLong(KEY_LAST_REFRESH_AT, 0L)
+
+    fun markRefreshed(
+        context: Context,
+        timeMillis: Long = System.currentTimeMillis(),
+    ) {
+        prefs(context).edit().putLong(KEY_LAST_REFRESH_AT, timeMillis).apply()
     }
 
     fun saveCounts(

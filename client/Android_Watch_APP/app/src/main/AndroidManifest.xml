@@ -34,12 +34,6 @@
             android:exported="false"
             android:label="@string/settings_title" />
 
-        <activity
-            android:name=".RefreshActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:launchMode="singleTop" />
-
         <!-- 手表上的"小组件"(Tile):显示大/小/待数量,带刷新按钮 -->
         <service
             android:name=".TodoTileService"
