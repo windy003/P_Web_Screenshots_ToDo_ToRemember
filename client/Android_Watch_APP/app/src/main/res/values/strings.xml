@@ -24,6 +24,7 @@
     <string name="settings_saved">已保存</string>
     <string name="settings_invalid">地址不能为空</string>
 
+    <string name="tile_title">截图待记忆待办</string>
     <string name="tile_refresh">刷新</string>
     <string name="tile_elapsed_label">距刷新</string>
 </resources>

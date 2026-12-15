@@ -261,6 +261,8 @@ class TodoTileService : TileService() {
         val column = LayoutElementBuilders.Column.Builder()
             .setWidth(DimensionBuilders.expand())
             .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+            .addContent(text(context.getString(R.string.tile_title), 14f, COLOR_TEXT, bold = true))
+            .addContent(spacer(4f))
             .addContent(countsRow)
             .addContent(spacer(4f))
             .addContent(refreshButton)
