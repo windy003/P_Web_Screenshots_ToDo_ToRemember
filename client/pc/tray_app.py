@@ -680,6 +680,8 @@ class TrayApp:
         self._drag_start = None
         self._resize_edges = set()
 
+        # 右侧 +/- 控件默认隐藏,只有鼠标移到小部件(或控件)上时才显示
+        self._controls_visible = False
         self._build_dashboard()
         self._build_controls()
         self._helper_hwnd = self._create_desktop_helper_window()
@@ -802,6 +804,44 @@ class TrayApp:
         except Exception:
             pass
 
+    def _pointer_over_widget(self, widget, margin=0):
+        try:
+            if not widget.winfo_viewable():
+                return False
+            px, py = self.root.winfo_pointerxy()
+            x, y = widget.winfo_rootx(), widget.winfo_rooty()
+            w, h = widget.winfo_width(), widget.winfo_height()
+            return (
+                x - margin <= px <= x + w + margin
+                and y - margin <= py <= y + h + margin
+            )
+        except Exception:
+            return False
+
+    def _update_controls_visibility(self):
+        """鼠标悬停在小部件或 +/- 控件上时显示 +/- 控件,移开后隐藏。"""
+        if not hasattr(self, "controls") or self._hidden_by_user:
+            return
+        # 小部件和控件窗口之间只有 3px 间隙,留一点余量,鼠标移过去时不会闪烁
+        over = self._pointer_over_widget(self.dashboard, 4) or (
+            self._controls_visible and self._pointer_over_widget(self.controls, 4)
+        )
+        if over == self._controls_visible:
+            return
+        self._controls_visible = over
+        if over:
+            self._position_controls()
+            self.controls.deiconify()
+            self._apply_desktop_widget_style()
+            hwnd = self._toplevel_hwnd(self.controls)
+            if hwnd and _user32 is not None:
+                target = HWND_TOPMOST if self._show_desktop else HWND_BOTTOM
+                _user32.SetWindowPos(
+                    hwnd, target, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE
+                )
+        else:
+            self.controls.withdraw()
+
     def _toplevel_hwnd(self, widget):
         if _user32 is None:
             return None
@@ -874,9 +914,10 @@ class TrayApp:
             hwnds.append(hwnd)
         if self._helper_hwnd:
             hwnds.append(self._helper_hwnd)
-        controls_hwnd = self._toplevel_hwnd(getattr(self, "controls", None))
-        if controls_hwnd:
-            hwnds.append(controls_hwnd)
+        if self._controls_visible:
+            controls_hwnd = self._toplevel_hwnd(getattr(self, "controls", None))
+            if controls_hwnd:
+                hwnds.append(controls_hwnd)
         flags = SWP_NO_MOVE_SIZE_ACTIVATE
         if self._show_desktop:
             # Win+D 时桌面宿主会盖到普通窗口上面,临时把仪表盘(和旁边 +/- 窗口)设为置顶(不激活)
@@ -901,7 +942,10 @@ class TrayApp:
         if not hwnd or self._hidden_by_user:
             return
         was_iconic = False
-        for widget in (self.dashboard, getattr(self, "controls", None)):
+        widgets = [self.dashboard]
+        if self._controls_visible:
+            widgets.append(getattr(self, "controls", None))
+        for widget in widgets:
             if widget is None:
                 continue
             h = self._toplevel_hwnd(widget)
@@ -915,14 +959,16 @@ class TrayApp:
         elif not show_desktop:
             # 平时每次检查都确保它还压在最底层(不会因点击等操作跳到别的应用上面)
             _user32.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE)
-            controls_hwnd = self._toplevel_hwnd(getattr(self, "controls", None))
-            if controls_hwnd:
-                _user32.SetWindowPos(
-                    controls_hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE
-                )
+            if self._controls_visible:
+                controls_hwnd = self._toplevel_hwnd(getattr(self, "controls", None))
+                if controls_hwnd:
+                    _user32.SetWindowPos(
+                        controls_hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE
+                    )
 
     def _watch_desktop_state(self):
         self._check_desktop_state()
+        self._update_controls_visibility()
         self.root.after(100, self._watch_desktop_state)
 
     def _widget_font_px(self, base_size):
@@ -1106,7 +1152,8 @@ class TrayApp:
     def show_dashboard(self):
         self._hidden_by_user = False
         self.dashboard.deiconify()
-        self.controls.deiconify()
+        self._controls_visible = False
+        self.controls.withdraw()
         self._apply_desktop_widget_style()
         self._position_controls()
         self._show_desktop = self._check_show_desktop()
@@ -1116,6 +1163,7 @@ class TrayApp:
 
     def hide_dashboard(self):
         self._hidden_by_user = True
+        self._controls_visible = False
         self.dashboard.withdraw()
         self.controls.withdraw()
 
@@ -1305,11 +1353,11 @@ class TrayApp:
 
     def _show_widget_menu(self, event):
         menu = tk.Menu(self.dashboard, tearoff=0)
-        menu.add_command(label="刷新全部(&R)", command=self._on_refresh_all_clicked)
-        menu.add_command(label="新建文件夹(&N)", command=self._on_new_icon_clicked)
+        menu.add_command(label="刷新(S)", command=self._on_refresh_all_clicked)
+        menu.add_command(label="重启(R)", command=self._on_restart_clicked)
         menu.add_separator()
-        menu.add_command(label="隐藏到托盘(&H)", command=self.hide_dashboard)
-        menu.add_command(label="退出(&X)", command=self._on_quit_clicked)
+        menu.add_command(label="隐藏到托盘(H)", command=self.hide_dashboard)
+        menu.add_command(label="退出(X)", command=self._on_quit_clicked)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -1317,26 +1365,9 @@ class TrayApp:
 
     def _show_card_menu(self, event, fi):
         menu = tk.Menu(self.dashboard, tearoff=0)
-        menu.add_command(label="浏览图片(&O)", command=fi._on_open)
-        menu.add_command(label="编辑此文件夹(&E)", command=fi._on_edit)
-        menu.add_command(label="立即刷新(&S)", command=fi._on_refresh)
-        proxy = self.proxies.get(fi.target_base)
-        if proxy:
-            menu.add_command(
-                label=f"编辑HTTP API服务器(&H,本机端口{proxy.port})",
-                command=lambda f=fi: self.toggle_proxy_for(f),
-            )
-        else:
-            menu.add_command(
-                label="建立HTTP API服务器(&H)",
-                command=lambda f=fi: self.toggle_proxy_for(f),
-            )
-        menu.add_separator()
-        menu.add_command(label="删除该文件夹(&D)", command=fi._on_remove)
-        menu.add_separator()
-        menu.add_command(label="新建文件夹(&N)", command=self._on_new_icon_clicked)
-        menu.add_command(label="刷新全部(&R)", command=self._on_refresh_all_clicked)
-        menu.add_command(label="退出(&X)", command=self._on_quit_clicked)
+        menu.add_command(label="刷新(S)", command=self._on_refresh_all_clicked)
+        menu.add_command(label="重启(R)", command=self._on_restart_clicked)
+        menu.add_command(label="退出(X)", command=self._on_quit_clicked)
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
