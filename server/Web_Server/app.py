@@ -1,4 +1,5 @@
 import os
+import random
 import time
 from pathlib import Path
 
@@ -184,8 +185,18 @@ def view_image(key, index):
     if not images:
         abort(404, description="该文件夹下没有图片")
     index = max(0, min(index, len(images) - 1))
-    prev_index = index - 1 if index > 0 else None
-    next_index = index + 1 if index < len(images) - 1 else None
+    if key in SPECIAL_PICKED_KEYS and len(images) > 1:
+        # 两个精文件夹:概览仍按从旧到新排,但全屏切换时随机跳到另一张
+        # (不按顺序,所以序号也会随机变化,比如 1/8 之后可能是 5/8)。
+        choices = [i for i in range(len(images)) if i != index]
+        prev_index = random.choice(choices)
+        next_index = random.choice(choices)
+        if len(choices) > 1:
+            while next_index == prev_index:
+                next_index = random.choice(choices)
+    else:
+        prev_index = index - 1 if index > 0 else None
+        next_index = index + 1 if index < len(images) - 1 else None
     return render_template(
         "view.html",
         key=key,

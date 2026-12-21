@@ -143,5 +143,44 @@ class WidgetConfigureActivity : Activity() {
         findViewById<RadioButton>(R.id.radio_browse_sp_s).setOnClickListener {
             openBrowse(editBrowseSpS.text.toString().trim(), getString(R.string.row_label_sp_s))
         }
+
+        // 底部浏览按钮上顺便显示各文件夹当前的图片数量(如 "大: 12"),
+        // 数量统一从服务端的 /api/folders 一次拿全,拿不到就只显示分类名。
+        refreshBrowseCounts(
+            listOf(
+                editBrowseBig, editBrowseSmall, editBrowseTodo,
+                editBrowseSpL, editBrowseSpS, editUrlBig, editUrlSmall, editUrlTodo
+            ).map { it.text.toString().trim() }
+        )
+    }
+
+    /** 底部五个浏览按钮 —— 对应的服务端文件夹 key —— 不带数量时的名称。 */
+    private val browseButtons = listOf(
+        Triple(R.id.radio_browse_big, "Large_To_Remember", R.string.row_label_big),
+        Triple(R.id.radio_browse_small, "Small_To_Remember", R.string.row_label_small),
+        Triple(R.id.radio_browse_todo, "ToDo", R.string.row_label_todo),
+        Triple(R.id.radio_browse_sp_l, "Special_Picked_L", R.string.row_label_sp_l),
+        Triple(R.id.radio_browse_sp_s, "Special_Picked_S", R.string.row_label_sp_s),
+    )
+
+    private fun refreshBrowseCounts(urls: List<String>) {
+        val baseUrl = urls.firstNotNullOfOrNull { if (it.isBlank()) null else ApiClient.serverBaseUrl(it) }
+            ?: return
+        Thread {
+            val counts = ApiClient.fetchFolderCounts(baseUrl)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                for ((buttonId, key, labelRes) in browseButtons) {
+                    val button = findViewById<RadioButton>(buttonId)
+                    val label = getString(labelRes)
+                    val count = counts?.get(key)
+                    button.text = if (count == null) {
+                        label
+                    } else {
+                        getString(R.string.browse_label_with_count, label, count)
+                    }
+                }
+            }
+        }.start()
     }
 }

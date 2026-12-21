@@ -31,6 +31,12 @@ class GalleryActivity : AppCompatActivity() {
 
     private lateinit var insetsController: WindowInsetsControllerCompat
 
+    /** 进入页面时的网格浏览地址,从"精"文件夹的全屏页按返回时回到这里。 */
+    private var browseUrl: String? = null
+
+    /** 回到网格页后需要清一次 WebView 历史,否则再按返回又会回到刚才的全屏页。 */
+    private var clearHistoryAfterLoad = false
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +45,7 @@ class GalleryActivity : AppCompatActivity() {
 
         title = intent.getStringExtra(EXTRA_TITLE) ?: getString(R.string.app_name)
         val url = intent.getStringExtra(EXTRA_URL)
+        browseUrl = url
 
         insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.systemBarsBehavior =
@@ -60,6 +67,10 @@ class GalleryActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView, finishedUrl: String?) {
                 super.onPageFinished(view, finishedUrl)
                 setFullscreenMode(finishedUrl?.contains(FULLSCREEN_PATH_MARKER) == true)
+                if (clearHistoryAfterLoad) {
+                    clearHistoryAfterLoad = false
+                    view.clearHistory()
+                }
             }
         }
         // WebView 默认不会显示 JS 的 alert() 弹窗(比如删除失败提示),
@@ -112,8 +123,26 @@ class GalleryActivity : AppCompatActivity() {
         }
     }
 
+    /** 当前全屏页是不是属于两个"精"文件夹(Special_Picked_L / Special_Picked_S)。 */
+    private fun isSpecialPickedFullscreen(url: String?): Boolean {
+        if (url == null) return false
+        return url.contains("/view/Special_Picked_L/") || url.contains("/view/Special_Picked_S/")
+    }
+
     override fun onBackPressed() {
         val webView = findViewById<WebView>(R.id.gallery_web_view)
+        // 精文件夹是全屏无尽循环浏览的:不管之前滑过多少张,返回手势都直接退出
+        // 全屏浏览回到网格页,而不是一张张往回退历史记录。
+        if (isSpecialPickedFullscreen(webView.url)) {
+            val browse = browseUrl
+            if (!browse.isNullOrBlank()) {
+                clearHistoryAfterLoad = true
+                webView.loadUrl(browse)
+            } else {
+                super.onBackPressed()
+            }
+            return
+        }
         if (webView.canGoBack()) {
             webView.goBack()
         } else {
