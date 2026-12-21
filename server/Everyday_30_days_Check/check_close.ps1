@@ -1,0 +1,17 @@
+$ErrorActionPreference = 'Stop'
+
+$procs = Get-CimInstance Win32_Process -Filter "Name = 'pythonw.exe'" |
+    Where-Object { $_.CommandLine -like '*D:\files\using\Web\P_Web_Screenshots_ToDo_ToRemember\server\Everyday_30_days_Check\check_30_days.py*' }
+
+if (-not $procs) {
+    Write-Host "No matching process found (D:\files\using\Web\P_Web_Screenshots_ToDo_ToRemember\server\Everyday_30_days_Check\check_30_days.py)." -ForegroundColor Yellow
+} else {
+    foreach ($p in $procs) {
+        Write-Host "Killing PID $($p.ProcessId): $($p.CommandLine)" -ForegroundColor Cyan
+        Stop-Process -Id $p.ProcessId -Force
+        Write-Host "  Killed PID $($p.ProcessId)" -ForegroundColor Green
+    }
+}
+
+Write-Host ""
+Write-Host "Done." -ForegroundColor Green

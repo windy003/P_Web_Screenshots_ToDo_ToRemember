@@ -259,8 +259,8 @@ body.viewer-body {
   font-size: 15px;
 }
 
-/* 移到精 / 撤销 / 删除:手指头大小的圆形按钮,上排"移到精"和"撤销",
-   下排单独一个"删除"。 */
+/* 移到精 / 30d / 撤销 / 删除:手指头大小的圆形按钮,上排"移到精"(或"30d")
+   和"撤销",下排单独一个"删除"。 */
 .panel-actions {
   display: flex;
   flex-direction: column;
@@ -289,6 +289,11 @@ body.viewer-body {
 
 .ov-btn.pick {
   background: rgba(26, 115, 232, 0.9);
+  font-weight: 600;
+}
+
+.ov-btn.thirtyd {
+  background: rgba(52, 168, 83, 0.9);
   font-weight: 600;
 }
 

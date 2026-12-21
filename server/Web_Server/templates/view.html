@@ -40,6 +40,9 @@
             {% if show_pick %}
             <button id="pick-btn" class="ov-btn round pick" type="button">移到精</button>
             {% endif %}
+            {% if show_30d %}
+            <button id="thirtyd-btn" class="ov-btn round thirtyd" type="button">30d</button>
+            {% endif %}
             <button id="undo-btn" class="ov-btn round undo" type="button" disabled>撤销</button>
           </div>
           <div class="panel-actions-row">
@@ -339,6 +342,32 @@
           .catch(function () {
             pickBtn.disabled = false;
             pickBtn.textContent = "移到精";
+            alert("操作失败,请重试");
+          });
+      });
+    }
+
+    var thirtydBtn = document.getElementById("thirtyd-btn");
+    if (thirtydBtn) {
+      thirtydBtn.addEventListener("click", function () {
+        thirtydBtn.disabled = true;
+        thirtydBtn.textContent = "…";
+        fetch("{{ url_for('move_to_30d', key=key, filename=filename) }}", { method: "POST" })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error("move to 30d failed");
+            return resp.json();
+          })
+          .then(function () {
+            {% if next_index is not none %}
+              // 当前这张挪走后,后面的图片都会往前挪一位,原来的位置现在就是下一张
+              window.location.href = "{{ url_for('view_image', key=key, index=index) }}";
+            {% else %}
+              window.location.href = "{{ url_for('browse', key=key) }}";
+            {% endif %}
+          })
+          .catch(function () {
+            thirtydBtn.disabled = false;
+            thirtydBtn.textContent = "30d";
             alert("操作失败,请重试");
           });
       });

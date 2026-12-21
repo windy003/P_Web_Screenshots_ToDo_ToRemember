@@ -1,0 +1,1 @@
+Start-Process -FilePath "D:\files\using\Web\P_Web_Screenshots_ToDo_ToRemember\server\Everyday_30_days_Check\.venv\Scripts\pythonw.exe" -ArgumentList "D:\files\using\Web\P_Web_Screenshots_ToDo_ToRemember\server\Everyday_30_days_Check\check_30_days.py" -WorkingDirectory "D:\files\using\Web\P_Web_Screenshots_ToDo_ToRemember\server\Everyday_30_days_Check"

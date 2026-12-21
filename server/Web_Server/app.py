@@ -1,5 +1,8 @@
+import json
 import os
 import random
+import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -40,6 +43,20 @@ SPECIAL_PICKED_KEYS = set(SPECIAL_PICKED_FOR_KEY.values())
 # (那边也会跳过这些 key)。
 IMMEDIATE_FOLDER_KEYS = {"ToDo"} | SPECIAL_PICKED_KEYS
 
+# 两个"精"文件夹的全屏查看页里有个"30d"按钮,点了会把图片挪进对应的 30d 文件夹
+# (Special_Picked_L -> 30d_L,Special_Picked_S -> 30d_S)暂存 30 天。
+# 每个 30d 文件夹里的 records.json 记录着加入的图片和日期: {文件名: "YYYY-MM-DD"}。
+# server/Everyday_30_days_Check/check_30_days.py 每天 8:00 检查这些记录,
+# 满 30 天的图片会被挪回对应精文件夹的 releasing,并清掉记录。
+# 这两个文件夹不算 FOLDER_KEYS,首页/小部件不会单独显示它们。
+THIRTY_DAYS_FOR_SPECIAL_KEY = {
+    "Special_Picked_L": "30d_L",
+    "Special_Picked_S": "30d_S",
+}
+THIRTY_DAYS_FOLDER_KEYS = ["30d_L", "30d_S"]
+RECORDS_FILENAME = "records.json"
+RECORDS_LOCK = threading.Lock()
+
 # "删除"/"移到精"支持撤销:被删除的图片先挪进各自文件夹下的这个隐藏子目录
 # (而不是直接从磁盘抹掉),撤销时再挪回 releasing。撤销栈最多记录这么多步,
 # 超出的最老一步会被"finalize"——如果是删除操作,这时才真正把文件从磁盘删掉。
@@ -59,6 +76,18 @@ def load_folders():
 
 
 FOLDERS = load_folders()
+
+
+def load_thirty_days_folders():
+    folders = {}
+    for key in THIRTY_DAYS_FOLDER_KEYS:
+        raw = os.environ.get(key)
+        if raw:
+            folders[key] = Path(raw).expanduser()
+    return folders
+
+
+THIRTY_DAYS_FOLDERS = load_thirty_days_folders()
 
 app = Flask(__name__)
 
@@ -206,6 +235,7 @@ def view_image(key, index):
         prev_index=prev_index,
         next_index=next_index,
         show_pick=key in SPECIAL_PICKED_FOR_KEY,
+        show_30d=key in THIRTY_DAYS_FOR_SPECIAL_KEY,
     )
 
 
@@ -278,6 +308,57 @@ def pick_image(key, filename):
     })
 
     return jsonify({"ok": True, "undo_count": len(UNDO_STACK)})
+
+
+def _load_records(folder_path: Path) -> dict:
+    records_path = folder_path / RECORDS_FILENAME
+    if not records_path.is_file():
+        return {}
+    try:
+        data = json.loads(records_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_records(folder_path: Path, records: dict) -> None:
+    """先写临时文件再替换,避免后台脚本同一时刻读到写了一半的 records.json。"""
+    folder_path.mkdir(parents=True, exist_ok=True)
+    records_path = folder_path / RECORDS_FILENAME
+    tmp_path = folder_path / (RECORDS_FILENAME + ".tmp")
+    tmp_path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp_path, records_path)
+
+
+@app.route("/api/30d/<key>/<path:filename>", methods=["POST"])
+def move_to_30d(key, filename):
+    """精文件夹里的"30d"按钮:把图片从精文件夹的 releasing 挪进对应的 30d 文件夹
+    (Special_Picked_L -> 30d_L,Special_Picked_S -> 30d_S),
+    并在该 30d 文件夹的 records.json 里记下加入日期。"""
+    if not _is_plain_filename(filename):
+        abort(400, description="非法文件名")
+    target_key = THIRTY_DAYS_FOR_SPECIAL_KEY.get(key)
+    if target_key is None:
+        abort(400, description=f"'{key}' 文件夹不支持移到 30d")
+    target_path = THIRTY_DAYS_FOLDERS.get(target_key)
+    if target_path is None:
+        abort(404, description=f"文件夹 key '{target_key}' 未在 .env 中配置")
+
+    src = get_releasing_path(key) / filename
+    if not src.is_file():
+        abort(404, description="图片不存在或已被处理")
+
+    target_path.mkdir(parents=True, exist_ok=True)
+    dest_name = _unique_name(target_path, filename)
+    shutil.move(str(src), str(target_path / dest_name))
+
+    today = time.strftime("%Y-%m-%d")
+    with RECORDS_LOCK:
+        records = _load_records(target_path)
+        records[dest_name] = today
+        _save_records(target_path, records)
+
+    return jsonify({"ok": True, "filename": dest_name, "date": today})
 
 
 @app.route("/api/delete/<key>/<path:filename>", methods=["POST"])
