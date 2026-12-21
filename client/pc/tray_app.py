@@ -1,36 +1,41 @@
 """
-Win11 系统托盘客户端。
+Win11 桌面仪表盘客户端。
 
-- 启动后在系统托盘显示一个主图标,右键菜单里有"新建图标"。
-- "新建图标"会弹出一个小窗口,输入:
-    名称  - 鼠标悬停在新图标上显示的名字
+- 启动后在桌面上显示一个无边框、可拖动的白底紧凑小部件(样式照搬安卓桌面小部件):
+  顶部橙色标题(例如"融富府"),下面按「大 / 小 / 待」显示三行图片数量;名称形如
+  "融富府-大 / 融富府-小 / 融富府-待" 的文件夹会自动合并成同一个标题下的三行。
+  小部件位置会记住,下次启动自动恢复。
+- 仪表盘像桌面小部件一样工作:始终压在所有普通应用窗口的最底层(其它应用窗口盖在它上面,
+  点击它也不会跳到其它窗口上面),按 Win+D 显示桌面时会自动恢复显示,而且不修改系统桌面
+  窗口,不会出现桌面变黑的问题。
+- 系统托盘里只保留一个用于控制的主图标(不再为每个文件夹显示带数字的图标数据),
+  右键菜单里有"显示仪表盘"、"新建文件夹"、"刷新"、"重启"、"退出"。
+- "新建文件夹"会弹出一个小窗口,输入:
+    名称  - 卡片上显示的名字
     URL   - 服务端某个文件夹的 API 地址,例如 http://127.0.0.1:5000/api/folders/ToDo/count
-- 新图标固定是白字方块,底色可以在新建/编辑时选择:蓝色、绿色、橙色;不选(自动)时
-  保持原来的规则:URL 指向 ToDo 文件夹为橙色,名称以"华隆"开头为红色,其余为蓝色
+- 卡片底色可以在新建/编辑时选择:蓝色、绿色、橙色;不选(自动)时保持原来的规则:
+  URL 指向 ToDo 文件夹为橙色,名称以"华隆"开头为红色,其余为蓝色
   (但"华隆"的 ToDo 图标仍然是橙色,待办的橙色优先)。手动选择的颜色优先于自动规则。
-- 提交后会新建一个托盘图标,定时轮询该 URL 获取图片数量并显示在悬停提示里,
-  左键/默认操作会用浏览器打开对应文件夹的图片浏览页面。
-- 右键某个已创建的图标,可以"编辑此图标(E)"修改名称/URL/背景颜色,也可以"删除该图标(D)"、
-  "浏览图片(O)"、"刷新所有图标(S,刷新程序里所有图标)"、"重启(R,重启整个程序)"。
-  菜单打开时按对应字母键就能触发。
-- 右键某个图标还有"建立HTTP API服务器(H)":在本机开一个 HTTP 反向代理,监听局域网,
+- 按住小部件任意位置(标题或某一行)即可拖动;右键某一行可以"编辑(E)"修改
+  名称/URL/背景颜色,也可以"删除(D)"、"浏览图片(O)"、"立即刷新(S)"、"建立HTTP API服务器(H)"等。
+- "建立HTTP API服务器(H)":在本机开一个 HTTP 反向代理,监听局域网,
   把请求转发到该图标 URL 所在的远程主机(通常是 Tailscale 地址)。这样手机等设备
   不需要安装 Tailscale,只要和这台电脑在同一个局域网,直接用这台电脑的局域网 IP
   加代理端口就能访问远程服务。同一个远程主机只需建立一次,配置会保存到 config.json,
   下次启动自动恢复。代理建立后这个菜单项会变成"编辑HTTP API服务器(H)",点击可以
   查看/修改端口,或者停止该代理。
-- 右键主图标还有:刷新(&S,重新请求所有图标的数量)、重启(&R,重新拉起一个新进程后自己退出)、
-  退出(&X,关闭所有图标并退出程序)。菜单打开时按对应字母键就能触发。
-- 所有已创建的图标会保存到 config.json,下次启动自动恢复。
+- 所有已创建的文件夹配置和仪表盘位置会保存到 config.json,下次启动自动恢复。
 """
 
 import datetime
 import json
+import queue
 import socket
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import tkinter as tk
 import uuid
 import webbrowser
@@ -64,7 +69,7 @@ def debug_log(message):
             pass
 
 CONFIG_PATH = Path(__file__).resolve().parent / "config.json"
-POLL_INTERVAL_SECONDS = 30
+POLL_INTERVAL_SECONDS = 60
 # 启动时如果一次性创建很多个托盘图标,每个图标"添加"+"第一次刷新数字"这两次
 # Shell 通知几乎同时发生,短时间内挤给资源管理器(Explorer)一大堆图标重绘请求,
 # 它可能来不及及时重绘,表现为图标在任务栏上卡在占位符很久才真正显示出数字。
@@ -251,6 +256,168 @@ def is_hualong_name(name):
     return str(name or "").strip().startswith(HUALONG_NAME_PREFIX)
 
 
+def rgb_to_hex(rgb):
+    return "#%02x%02x%02x" % rgb
+
+
+# ---- 桌面小部件窗口(不修改/不接管系统的桌面窗口) ----
+# 之前用 SetParent 把窗口挂到 Windows 的 WorkerW/Progman 桌面层上,并给 Progman 发 0x052C。
+# 在 Win11 24H2+ 上桌面改成了 WS_EX_NOREDIRECTIONBITMAP 的合成结构,这样做会让桌面变黑/不渲染。
+# 现在参考 Rainmeter 的 "On Desktop" 做法:仪表盘保持普通顶层窗口,只设置
+# WS_EX_TOOLWINDOW(不进任务栏/Alt+Tab) 和 WS_EX_NOACTIVATE(点击不抢焦点、不跳到最前)。
+# 另建一个隐藏的辅助窗口待在窗口栈底部,通过它和桌面图标宿主窗口(Progman/WorkerW)的
+# 前后顺序判断 Win+D "显示桌面" 是否生效:生效时把仪表盘临时设为置顶显示在桌面上,
+# 一有其它应用切到前台就立刻放回最底层。整个过程不触碰系统桌面窗口,桌面不会变黑。
+_user32 = None
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    _user32 = ctypes.windll.user32
+    _WIN_EVENT_PROC = ctypes.WINFUNCTYPE(
+        None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND,
+        wintypes.LONG, wintypes.LONG, wintypes.DWORD, wintypes.DWORD,
+    )
+    _user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+    _user32.GetAncestor.restype = wintypes.HWND
+    _user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    _user32.GetWindowLongW.restype = ctypes.c_long
+    _user32.SetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_long]
+    _user32.SetWindowLongW.restype = ctypes.c_long
+    _user32.SetWindowPos.argtypes = [
+        wintypes.HWND, wintypes.HWND,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT,
+    ]
+    _user32.SetWindowPos.restype = wintypes.BOOL
+    _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    _user32.ShowWindow.restype = wintypes.BOOL
+    _user32.IsIconic.argtypes = [wintypes.HWND]
+    _user32.IsIconic.restype = wintypes.BOOL
+    _user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    _user32.IsWindowVisible.restype = wintypes.BOOL
+    _user32.GetShellWindow.restype = wintypes.HWND
+    _user32.FindWindowExW.argtypes = [
+        wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR
+    ]
+    _user32.FindWindowExW.restype = wintypes.HWND
+    _user32.EnumWindows.argtypes = [
+        ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM),
+        wintypes.LPARAM,
+    ]
+    _user32.EnumWindows.restype = wintypes.BOOL
+    _kernel32 = ctypes.windll.kernel32
+    _kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+    _kernel32.GetModuleHandleW.restype = wintypes.HANDLE
+    _user32.CreateWindowExW.argtypes = [
+        wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        wintypes.HWND, wintypes.HANDLE, wintypes.HANDLE, wintypes.LPVOID,
+    ]
+    _user32.CreateWindowExW.restype = wintypes.HWND
+    _user32.DestroyWindow.argtypes = [wintypes.HWND]
+    _user32.DestroyWindow.restype = wintypes.BOOL
+    _user32.SetWinEventHook.argtypes = [
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE, _WIN_EVENT_PROC,
+        wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+    ]
+    _user32.SetWinEventHook.restype = wintypes.HANDLE
+    _user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    _user32.UnhookWinEvent.restype = wintypes.BOOL
+
+def enable_dpi_awareness():
+    """必须在创建 Tk 窗口前调用:让系统按真实分辨率绘制窗口文字,而不是把整个窗口拉伸放大(那样字会发虚)。"""
+    if sys.platform != "win32":
+        return
+    try:
+        # PROCESS_PER_MONITOR_DPI_AWARE = 2
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def get_system_dpi():
+    if sys.platform != "win32":
+        return 96
+    try:
+        return int(ctypes.windll.user32.GetDpiForSystem())
+    except Exception:
+        try:
+            hdc = ctypes.windll.user32.GetDC(0)
+            dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
+            ctypes.windll.user32.ReleaseDC(0, hdc)
+            return int(dpi) if dpi else 96
+        except Exception:
+            return 96
+
+
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_NOACTIVATE = 0x08000000
+HWND_BOTTOM = 1
+HWND_TOPMOST = -1
+SWP_NO_MOVE_SIZE_ACTIVATE = 0x0001 | 0x0002 | 0x0010  # NOSIZE|NOMOVE|NOACTIVATE
+SW_SHOWNOACTIVATE = 4
+DESKTOP_HELPER_TITLE = "ToRememberDesktopHelper"
+
+
+def get_desktop_icons_host_window():
+    """返回桌面图标(SHELLDLL_DefView)所在的宿主窗口:24H2+ 是 Progman,旧版是 WorkerW。"""
+    if _user32 is None:
+        return None
+    shell = _user32.GetShellWindow()
+    if shell and _user32.FindWindowExW(shell, None, "SHELLDLL_DefView", None):
+        return shell
+    found = []
+    enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def _callback(hwnd, lparam):
+        if _user32.IsWindowVisible(hwnd) and _user32.FindWindowExW(
+            hwnd, None, "SHELLDLL_DefView", None
+        ):
+            found.append(hwnd)
+        return True
+
+    callback = enum_proc_type(_callback)
+    _user32.EnumWindows(callback, 0)
+    return found[0] if found else shell
+
+
+# 桌面小部件样式(和 Client\Android 的安卓桌面小部件保持一致):
+# 白底、紧凑排版,顶部橙色标题,下面「大 / 小 / 待」三行数量。
+WIDGET_BG = "#FFFFFF"
+WIDGET_BORDER = "#D6D6D6"
+WIDGET_TITLE_COLOR = "#F57C00"
+WIDGET_ROW_BLUE = "#1A73E8"
+WIDGET_ROW_GREEN = "#2E7D32"
+WIDGET_TIMER_COLOR = "#E53935"
+WIDGET_MUTED_COLOR = "#8A8A8A"
+WIDGET_FONT = "Microsoft YaHei UI"
+WIDGET_FONT_SCALE_STEP = 0.1
+WIDGET_FONT_SCALE_MIN = 0.6
+WIDGET_FONT_SCALE_MAX = 3.0
+WIDGET_ROW_LABELS = ("大", "小", "待")
+WIDGET_ROW_ORDER = {label: idx for idx, label in enumerate(WIDGET_ROW_LABELS)}
+WIDGET_ROW_COLORS = {
+    "大": WIDGET_ROW_BLUE,
+    "小": WIDGET_ROW_BLUE,
+    "待": WIDGET_ROW_GREEN,
+}
+
+
+def split_folder_row_name(name):
+    """把 "融富府-大" 拆成 ("融富府", "大");不符合 标题-大/小/待 的返回 (原名, None)。"""
+    text = str(name or "").strip()
+    for sep in ("-", "_", " "):
+        for label in WIDGET_ROW_LABELS:
+            suffix = sep + label
+            if text.endswith(suffix) and text[: -len(suffix)].strip():
+                return text[: -len(suffix)].strip(), label
+    return text, None
+
+
 def make_icon_image(text, bg_color=ICON_BG_COLOR):
     # 用更大的画布渲染,缩小到实际托盘尺寸时数字仍然清晰、显得更粗更大。
     # 256 是 Windows ICO 格式支持的最大尺寸,再大也没有意义。
@@ -290,7 +457,7 @@ def make_icon_image(text, bg_color=ICON_BG_COLOR):
 
 
 class FolderIcon:
-    """代表用户新建的一个"文件夹"托盘图标。"""
+    """代表一个被监视的文件夹。数据由后台线程轮询,界面展示在桌面仪表盘的卡片上。"""
 
     def __init__(self, app, config_id, name, url, color=None):
         self.app = app
@@ -301,26 +468,10 @@ class FolderIcon:
         self.color = color if color in ICON_COLOR_RGB else None
         self.browse_url = None
         self._last_text = "?"
+        # None=还没拿到结果(加载中),True=最近一次成功,False=最近一次失败。
+        self._last_ok = None
+        self._last_success_at = None
         self._stop_event = threading.Event()
-
-        self.icon = pystray.Icon(
-            f"folder-{id(self)}",
-            make_icon_image("?", self.bg_color),
-            f"{self.name}: 加载中...",
-            menu=pystray.Menu(
-                pystray.MenuItem("浏览图片(&O)", self._on_open, default=True),
-                pystray.MenuItem("编辑此图标(&E)", self._on_edit),
-                pystray.MenuItem("刷新所有图标(&S)", self._on_refresh_all),
-                pystray.MenuItem("删除该图标(&D)", self._on_remove),
-                pystray.MenuItem(
-                    self._proxy_menu_text, self._on_toggle_proxy, checked=self._proxy_checked
-                ),
-                pystray.Menu.SEPARATOR,
-                pystray.MenuItem("新建图标(&N)", self._on_new_icon),
-                pystray.MenuItem("重启(&R)", self._on_restart),
-                pystray.MenuItem("退出(&X)", self._on_quit),
-            ),
-        )
         self._poll_thread = threading.Thread(target=self._poll_loop, daemon=True)
 
     @property
@@ -340,39 +491,23 @@ class FolderIcon:
         """手动选择的颜色优先,没选时用自动配色;数字都是白色。"""
         return ICON_COLOR_RGB.get(self.color, self.auto_bg_color)
 
-    def start(self):
-        debug_log(f"[{self.name}] start() 被调用,准备起 icon.run() 线程和轮询线程")
-        threading.Thread(target=self._run_icon_debug, daemon=True).start()
-        self._poll_thread.start()
+    @property
+    def bg_color_hex(self):
+        return rgb_to_hex(self.bg_color)
 
-    def _run_icon_debug(self):
-        debug_log(f"[{self.name}] icon.run() 线程已启动,进入 pystray 消息循环")
-        self.icon.run()
-        debug_log(f"[{self.name}] icon.run() 已返回(说明图标被停止了)")
+    def start(self):
+        debug_log(f"[{self.name}] start() 被调用,启动轮询线程")
+        self._poll_thread.start()
 
     def stop(self):
         self._stop_event.set()
-        try:
-            self.icon.visible = False
-            self.icon.stop()
-        except Exception:
-            pass
 
     def _poll_loop(self):
-        fail_streak = 0
+        # 每分钟请求一次数据;请求成功时刷新底部 Chronometer(归零重新计时),
+        # 失败时保留上次成功时间,让计时器继续走,能看出数据已经多久没更新。
         while not self._stop_event.is_set():
-            ok = self._fetch_once()
-            if ok:
-                fail_streak = 0
-                wait_time = POLL_INTERVAL_SECONDS
-            else:
-                fail_streak += 1
-                wait_time = (
-                    FAST_RETRY_SECONDS
-                    if fail_streak <= FAST_RETRY_ATTEMPTS
-                    else POLL_INTERVAL_SECONDS
-                )
-            self._stop_event.wait(wait_time)
+            self._fetch_once()
+            self._stop_event.wait(POLL_INTERVAL_SECONDS)
 
     def _fetch_once(self):
         t0 = time.time()
@@ -386,25 +521,20 @@ class FolderIcon:
             count = data.get("count", "?")
             self.browse_url = data.get("browse_url")
             debug_log(f"[{self.name}] 请求成功 耗时={time.time()-t0:.3f}s count={count}")
-            t1 = time.time()
             self._last_text = str(count)
-            self.icon.icon = make_icon_image(count, self.bg_color)
-            self.icon.title = f"{self.name}: {count} 张图片"[:127]
-            debug_log(f"[{self.name}] 图标/标题已更新,更新本身耗时={time.time()-t1:.3f}s")
+            self._last_ok = True
+            self._last_success_at = time.time()
+            self.app.notify_folder_updated(self)
             return True
         except Exception as exc:
             debug_log(f"[{self.name}] 请求失败 耗时={time.time()-t0:.3f}s error={exc!r}")
             self._last_text = "!"
-            self.icon.icon = make_icon_image("!", self.bg_color)
-            self.icon.title = f"{self.name}: 获取失败,请检查服务端和 URL"[:127]
+            self._last_ok = False
+            self.app.notify_folder_updated(self)
             return False
 
     def _on_refresh(self, icon=None, item=None):
         threading.Thread(target=self._fetch_once, daemon=True).start()
-
-    def _on_refresh_all(self, icon=None, item=None):
-        # 右键任意一个图标点"刷新",都刷新程序里所有图标,和主图标的"刷新"是同一套逻辑。
-        self.app._on_refresh_all_clicked(icon, item)
 
     def _on_open(self, icon=None, item=None):
         target = self.browse_url or self.url
@@ -413,37 +543,14 @@ class FolderIcon:
     def _on_edit(self, icon=None, item=None):
         self.app.request_edit(self)
 
-    def _on_new_icon(self, icon=None, item=None):
-        self.app._on_new_icon_clicked(icon, item)
-
-    def _on_restart(self, icon=None, item=None):
-        # 重启整个程序(所有图标一起重开),和主图标的"重启"是同一套逻辑。
-        self.app._on_restart_clicked(icon, item)
-
     def _on_remove(self, icon=None, item=None):
         self.app.remove_folder_icon(self)
-
-    def _on_quit(self, icon=None, item=None):
-        # 和主图标的"退出"是同一套逻辑:关掉所有图标、停掉所有代理、退出整个程序。
-        self.app._on_quit_clicked(icon, item)
 
     @property
     def target_base(self):
         """从图标 URL 里取出协议+主机+端口,即代理要转发到的远程地址。"""
         parts = urlsplit(self.url)
         return f"{parts.scheme}://{parts.netloc}"
-
-    def _proxy_menu_text(self, item=None):
-        proxy = self.app.proxies.get(self.target_base)
-        if proxy:
-            return f"编辑HTTP API服务器(&H,本机端口{proxy.port})"
-        return "建立HTTP API服务器(&H)"
-
-    def _proxy_checked(self, item=None):
-        return self.target_base in self.app.proxies
-
-    def _on_toggle_proxy(self, icon=None, item=None):
-        self.app.toggle_proxy_for(self)
 
     def to_config(self):
         data = {"id": self.config_id, "name": self.name, "url": self.url}
@@ -455,54 +562,698 @@ class FolderIcon:
 
 class TrayApp:
     def __init__(self):
+        enable_dpi_awareness()
         self.root = tk.Tk()
-        self.root.withdraw()  # 只用它来安全地在主线程弹窗,不显示主窗口
+        self.root.withdraw()  # 只用它来承载主循环和弹窗,不显示主窗口
+        # 按实际屏幕 DPI 设置 Tk 的点→像素换算(96 DPI 下为 96/72),高分屏上文字清晰不发虚
+        try:
+            self.root.tk.call("tk", "scaling", get_system_dpi() / 72.0)
+        except Exception:
+            pass
 
         self.config = load_config()
         self.folder_icons = []
         self.proxies = {}  # target_base -> LocalProxyServer
+        self.ui_queue = queue.Queue()
+        self._drag_offset = (0, 0)
+        # 用户点"隐藏"后为 True,此时 Win+D 恢复逻辑不该把它重新显示出来
+        self._hidden_by_user = False
+        # 当前是否处于 Win+D "显示桌面" 状态(由辅助窗口和桌面宿主的 Z 序判断)
+        self._show_desktop = False
+        self._helper_hwnd = None
+        # [(Chronometer 标签, 该小部件对应的 FolderIcon 列表)]
+        self._chronometer_labels = []
+        # 小部件字体缩放比例、拖动边缘改出来的窗口尺寸(都持久化到 config.json)
+        saved_dashboard = self.config.get("dashboard")
+        if not isinstance(saved_dashboard, dict):
+            saved_dashboard = {}
+        try:
+            self._widget_font_scale = max(
+                WIDGET_FONT_SCALE_MIN,
+                min(WIDGET_FONT_SCALE_MAX, float(saved_dashboard.get("font_scale", 1.0))),
+            )
+        except (TypeError, ValueError):
+            self._widget_font_scale = 1.0
+        saved_w = saved_dashboard.get("width")
+        saved_h = saved_dashboard.get("height")
+        self._widget_width = int(saved_w) if isinstance(saved_w, (int, float)) and saved_w >= 20 else None
+        self._widget_height = int(saved_h) if isinstance(saved_h, (int, float)) and saved_h >= 20 else None
+        self._drag_start = None
+        self._resize_edges = set()
 
+        self._build_dashboard()
+        self._build_controls()
+        self._helper_hwnd = self._create_desktop_helper_window()
+
+        # 系统托盘只保留这一个控制图标,不再为每个文件夹显示带数字的图标。
         self.main_icon = pystray.Icon(
             "watch_folders_hub",
             make_icon_image("★"),
-            "图片文件夹监视器",
+            "图片文件夹仪表盘",
             menu=pystray.Menu(
-                pystray.MenuItem("新建图标(&N)", self._on_new_icon_clicked),
+                pystray.MenuItem(
+                    "显示仪表盘(&W)",
+                    lambda icon, item: self._post_ui(self.show_dashboard),
+                ),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("新建文件夹(&N)", self._on_new_icon_clicked),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("刷新(&S)", self._on_refresh_all_clicked),
                 pystray.MenuItem("重启(&R)", self._on_restart_clicked),
                 pystray.MenuItem("退出(&X)", self._on_quit_clicked),
             ),
         )
+        self.root.after(50, self._drain_ui_queue)
 
-    # ---- 新建 / 编辑图标对话框 ----
+    # ---- 主线程调度 ----
+    # 轮询线程和 pystray 菜单回调都在后台线程里跑,所有 tkinter 操作统一放进队列,
+    # 由主线程定时取出执行,避免跨线程直接操作 Tk 控件。
+
+    def _post_ui(self, func):
+        self.ui_queue.put(func)
+
+    def _drain_ui_queue(self):
+        while True:
+            try:
+                func = self.ui_queue.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                func()
+            except Exception:
+                debug_log(f"UI 队列回调出错: {traceback.format_exc()}")
+        self.root.after(50, self._drain_ui_queue)
+
+    def notify_folder_updated(self, fi):
+        self._post_ui(self.render_dashboard)
+
+    # ---- 桌面仪表盘 ----
+
+    def _build_dashboard(self):
+        d = tk.Toplevel(self.root)
+        self.dashboard = d
+        d.withdraw()
+        # 白底、无边框的小方块,像安卓桌面小部件一样贴在桌面上,尽量少占空间。
+        d.overrideredirect(True)
+        d.title("图片文件夹小部件")
+        d.configure(
+            bg=WIDGET_BG,
+            highlightthickness=1,
+            highlightbackground=WIDGET_BORDER,
+            highlightcolor=WIDGET_BORDER,
+            cursor="hand2",
+        )
+
+        scale = get_system_dpi() / 96.0
+        self.cards_frame = tk.Frame(d, bg=WIDGET_BG)
+        self.cards_frame.pack(
+            fill="both", expand=True,
+            padx=max(4, round(7 * scale)),
+            pady=max(2, round(4 * scale)),
+        )
+        # 窗口四周的留白区域属于 Toplevel 本身,也要绑定边缘缩放/拖动事件
+        self._bind_toplevel_background()
+        # 空白区域:按住拖动位置/边缘拖动缩放,右键打开菜单
+        self._bind_widget_interaction(self.cards_frame, self._show_widget_menu)
+
+    def _build_controls(self):
+        """小部件外侧右边的 + / - 控件窗口:点击放大/缩小字体。"""
+        c = tk.Toplevel(self.root)
+        self.controls = c
+        c.withdraw()
+        c.overrideredirect(True)
+        c.title("字体缩放")
+        c.configure(bg=WIDGET_BG, cursor="hand2")
+        plus = tk.Label(
+            c, text="+", bg=WIDGET_BG, fg=WIDGET_MUTED_COLOR,
+            font=(WIDGET_FONT, 10, "bold"), padx=3, pady=0, cursor="hand2",
+        )
+        plus.pack()
+        plus.bind(
+            "<Button-1>",
+            lambda e: self._change_font_scale(WIDGET_FONT_SCALE_STEP),
+        )
+        plus.bind("<Button-3>", self._show_widget_menu)
+        minus = tk.Label(
+            c, text="−", bg=WIDGET_BG, fg=WIDGET_MUTED_COLOR,
+            font=(WIDGET_FONT, 10, "bold"), padx=3, pady=0, cursor="hand2",
+        )
+        minus.pack()
+        minus.bind(
+            "<Button-1>",
+            lambda e: self._change_font_scale(-WIDGET_FONT_SCALE_STEP),
+        )
+        minus.bind("<Button-3>", self._show_widget_menu)
+
+    def _position_controls(self):
+        if not hasattr(self, "controls"):
+            return
+        try:
+            self.dashboard.update_idletasks()
+            self.controls.update_idletasks()
+            cw = max(1, self.controls.winfo_reqwidth())
+            ch = max(1, self.controls.winfo_reqheight())
+            sw = self.dashboard.winfo_screenwidth()
+            x = self.dashboard.winfo_x() + self.dashboard.winfo_width() + 3
+            y = self.dashboard.winfo_y() + max(
+                0, (self.dashboard.winfo_height() - ch) // 2
+            )
+            x = max(0, min(x, sw - cw))
+            self.controls.geometry(f"+{x}+{y}")
+        except Exception:
+            pass
+
+    def _toplevel_hwnd(self, widget):
+        if _user32 is None:
+            return None
+        try:
+            widget.update_idletasks()
+            return _user32.GetAncestor(widget.winfo_id(), 2)  # GA_ROOT
+        except Exception:
+            return None
+
+    def _dashboard_hwnd(self):
+        return self._toplevel_hwnd(self.dashboard)
+
+    def _apply_desktop_widget_style(self):
+        """不进任务栏/Alt+Tab,点击时也不激活窗口(因此不会跳到其它应用窗口上面)。"""
+        if _user32 is None:
+            return
+        for widget in (self.dashboard, getattr(self, "controls", None)):
+            if widget is None:
+                continue
+            hwnd = self._toplevel_hwnd(widget)
+            if not hwnd:
+                continue
+            try:
+                ex_style = _user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                _user32.SetWindowLongW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    ex_style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                )
+            except Exception:
+                debug_log(f"设置桌面小部件窗口样式失败: {traceback.format_exc()}")
+
+    def _create_desktop_helper_window(self):
+        """创建一个隐藏的辅助窗口,一直压在窗口栈最底部,用来判断桌面是否被 Win+D 抬到上面。"""
+        if _user32 is None:
+            return None
+        try:
+            hwnd = _user32.CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                "STATIC",
+                DESKTOP_HELPER_TITLE,
+                0x80000000 | 0x08000000,  # WS_POPUP | WS_DISABLED,不带 WS_VISIBLE 所以不显示
+                0, 0, 0, 0,
+                None, None, _kernel32.GetModuleHandleW(None), None,
+            )
+            if hwnd:
+                _user32.SetWindowPos(
+                    hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE
+                )
+            return hwnd or None
+        except Exception:
+            debug_log(f"创建桌面辅助窗口失败: {traceback.format_exc()}")
+            return None
+
+    def _check_show_desktop(self):
+        """辅助窗口压在底部;如果桌面宿主(Progman/WorkerW)被抬到了它上面,说明正在显示桌面。"""
+        if _user32 is None or not self._helper_hwnd:
+            return False
+        host = get_desktop_icons_host_window()
+        if not host or not _user32.IsWindowVisible(host):
+            return False
+        found = _user32.FindWindowExW(None, host, "STATIC", DESKTOP_HELPER_TITLE)
+        return bool(found and found == self._helper_hwnd)
+
+    def _apply_widget_z_order(self, hwnd=None):
+        if _user32 is None:
+            return
+        hwnds = []
+        if hwnd:
+            hwnds.append(hwnd)
+        if self._helper_hwnd:
+            hwnds.append(self._helper_hwnd)
+        controls_hwnd = self._toplevel_hwnd(getattr(self, "controls", None))
+        if controls_hwnd:
+            hwnds.append(controls_hwnd)
+        flags = SWP_NO_MOVE_SIZE_ACTIVATE
+        if self._show_desktop:
+            # Win+D 时桌面宿主会盖到普通窗口上面,临时把仪表盘(和旁边 +/- 窗口)设为置顶(不激活)
+            # 才能继续显示;辅助窗口仍留在最底部,这样还能继续判断桌面状态。
+            for h in hwnds:
+                if h != self._helper_hwnd:
+                    _user32.SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, flags)
+        else:
+            # 正常状态:压到所有普通应用窗口下面,其它窗口始终盖在它上面。
+            for h in hwnds:
+                _user32.SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, flags)
+
+    def _check_desktop_state(self):
+        if _user32 is None:
+            return
+        show_desktop = self._check_show_desktop()
+        state_changed = show_desktop != self._show_desktop
+        if state_changed:
+            debug_log(f"桌面状态变化: show_desktop={show_desktop}")
+            self._show_desktop = show_desktop
+        hwnd = self._dashboard_hwnd()
+        if not hwnd or self._hidden_by_user:
+            return
+        was_iconic = False
+        for widget in (self.dashboard, getattr(self, "controls", None)):
+            if widget is None:
+                continue
+            h = self._toplevel_hwnd(widget)
+            if not h:
+                continue
+            if _user32.IsIconic(h) or not _user32.IsWindowVisible(h):
+                _user32.ShowWindow(h, SW_SHOWNOACTIVATE)
+                was_iconic = True
+        if state_changed or was_iconic:
+            self._apply_widget_z_order(hwnd)
+        elif not show_desktop:
+            # 平时每次检查都确保它还压在最底层(不会因点击等操作跳到别的应用上面)
+            _user32.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE)
+            controls_hwnd = self._toplevel_hwnd(getattr(self, "controls", None))
+            if controls_hwnd:
+                _user32.SetWindowPos(
+                    controls_hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NO_MOVE_SIZE_ACTIVATE
+                )
+
+    def _watch_desktop_state(self):
+        self._check_desktop_state()
+        self.root.after(100, self._watch_desktop_state)
+
+    def _widget_font_px(self, base_size):
+        return max(6, int(round(base_size * self._widget_font_scale)))
+
+    def _edge_from_point(self, lx, ly, w, h):
+        margin = max(6, round(8 * get_system_dpi() / 96.0))
+        edges = set()
+        if lx <= margin:
+            edges.add("left")
+        elif lx >= w - margin:
+            edges.add("right")
+        if ly <= margin:
+            edges.add("top")
+        elif ly >= h - margin:
+            edges.add("bottom")
+        return edges
+
+    def _cursor_for_edges(self, edges):
+        if "left" in edges and "top" in edges:
+            return "size_nw_se"
+        if "right" in edges and "bottom" in edges:
+            return "size_nw_se"
+        if "right" in edges and "top" in edges:
+            return "size_ne_sw"
+        if "left" in edges and "bottom" in edges:
+            return "size_ne_sw"
+        if "left" in edges or "right" in edges:
+            return "size_we"
+        if "top" in edges or "bottom" in edges:
+            return "size_ns"
+        return "hand2"
+
+    def _on_hover(self, event):
+        try:
+            self.dashboard.update_idletasks()
+            lx = event.x_root - self.dashboard.winfo_rootx()
+            ly = event.y_root - self.dashboard.winfo_rooty()
+            edges = self._edge_from_point(
+                lx, ly, self.dashboard.winfo_width(), self.dashboard.winfo_height()
+            )
+            event.widget.configure(cursor=self._cursor_for_edges(edges))
+        except Exception:
+            pass
+
+    def _on_leave_widget(self, event):
+        try:
+            event.widget.configure(cursor="hand2")
+        except Exception:
+            pass
+
+    def _bind_widget_interaction(self, widget, right_click):
+        """左键:按住非边缘拖动位置,按住边缘拖动缩放;右键:菜单。"""
+        widget.configure(cursor="hand2")
+        widget.bind("<ButtonPress-1>", self._start_drag)
+        widget.bind("<B1-Motion>", self._on_drag)
+        widget.bind("<ButtonRelease-1>", self._end_drag)
+        widget.bind("<Motion>", self._on_hover)
+        widget.bind("<Leave>", self._on_leave_widget)
+        widget.bind("<Button-3>", right_click)
+
+    def _bind_toplevel_background(self):
+        """Toplevel 的路径会出现在所有子控件的 bindtags 里,所以这里只处理直接落在窗口留白上的鼠标事件,
+        子控件的事件仍然交给它们自己的绑定处理,避免右键菜单等被触发两次。"""
+        d = self.dashboard
+        d.configure(cursor="hand2")
+
+        def wrap(handler):
+            def _handler(event):
+                if event.widget is not d:
+                    return None
+                return handler(event)
+            return _handler
+
+        d.bind("<ButtonPress-1>", wrap(self._start_drag))
+        d.bind("<B1-Motion>", wrap(self._on_drag))
+        d.bind("<ButtonRelease-1>", wrap(self._end_drag))
+        d.bind("<Motion>", wrap(self._on_hover))
+        d.bind("<Leave>", wrap(self._on_leave_widget))
+        d.bind("<Button-3>", wrap(self._show_widget_menu))
+
+    def _start_drag(self, event):
+        self.dashboard.update_idletasks()
+        x = self.dashboard.winfo_x()
+        y = self.dashboard.winfo_y()
+        w = self.dashboard.winfo_width()
+        h = self.dashboard.winfo_height()
+        lx = event.x_root - self.dashboard.winfo_rootx()
+        ly = event.y_root - self.dashboard.winfo_rooty()
+        self._resize_edges = self._edge_from_point(lx, ly, w, h)
+        self._drag_start = (event.x_root, event.y_root, x, y, w, h)
+
+    def _on_drag(self, event):
+        if not self._drag_start:
+            return
+        sx, sy, x, y, w, h = self._drag_start
+        dx = event.x_root - sx
+        dy = event.y_root - sy
+        if not self._resize_edges:
+            self.dashboard.geometry(f"+{x + dx}+{y + dy}")
+            self._position_controls()
+            return
+        min_w = max(20, self.dashboard.winfo_reqwidth())
+        min_h = max(16, self.dashboard.winfo_reqheight())
+        nx, ny, nw, nh = x, y, w, h
+        if "right" in self._resize_edges:
+            nw = max(min_w, w + dx)
+        if "left" in self._resize_edges:
+            nw = max(min_w, w - dx)
+            nx = x + (w - nw)
+        if "bottom" in self._resize_edges:
+            nh = max(min_h, h + dy)
+        if "top" in self._resize_edges:
+            nh = max(min_h, h - dy)
+            ny = y + (h - nh)
+        self._widget_width = nw
+        self._widget_height = nh
+        self.dashboard.geometry(f"{nw}x{nh}+{nx}+{ny}")
+        self._position_controls()
+
+    def _end_drag(self, event):
+        self._resize_edges = set()
+        self._drag_start = None
+        self._position_controls()
+        self._save_dashboard_position()
+
+    def _save_dashboard_position(self):
+        pos = self.config.get("dashboard")
+        if not isinstance(pos, dict):
+            pos = {}
+            self.config["dashboard"] = pos
+        pos["x"] = self.dashboard.winfo_x()
+        pos["y"] = self.dashboard.winfo_y()
+        pos["font_scale"] = self._widget_font_scale
+        if self._widget_width and self._widget_height:
+            pos["width"] = int(self._widget_width)
+            pos["height"] = int(self._widget_height)
+        else:
+            pos.pop("width", None)
+            pos.pop("height", None)
+        pos.pop("topmost", None)
+        save_config(self.config)
+
+    def _change_font_scale(self, delta, event=None):
+        self._widget_font_scale = round(
+            max(
+                WIDGET_FONT_SCALE_MIN,
+                min(WIDGET_FONT_SCALE_MAX, self._widget_font_scale + delta),
+            ),
+            2,
+        )
+        self.render_dashboard()
+        self._save_dashboard_position()
+        return "break"
+
+    def _place_dashboard(self):
+        """按保存的位置/尺寸摆放仪表盘;没有保存过就默认放在屏幕右上角,并保证不超出屏幕。"""
+        self.dashboard.update_idletasks()
+        w = self.dashboard.winfo_reqwidth()
+        h = self.dashboard.winfo_reqheight()
+        if self._widget_width and self._widget_height:
+            w = max(int(self._widget_width), w)
+            h = max(int(self._widget_height), h)
+            self._widget_width, self._widget_height = w, h
+        sw = self.dashboard.winfo_screenwidth()
+        sh = self.dashboard.winfo_screenheight()
+        saved = self.config.get("dashboard")
+        if not isinstance(saved, dict):
+            saved = {}
+        x, y = saved.get("x"), saved.get("y")
+        if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+            x, y = sw - w - 40, 48
+        x = max(0, min(int(x), max(0, sw - w)))
+        y = max(0, min(int(y), max(0, sh - h)))
+        if self._widget_width and self._widget_height:
+            self.dashboard.geometry(f"{w}x{h}+{x}+{y}")
+        else:
+            self.dashboard.geometry(f"+{x}+{y}")
+        self._position_controls()
+
+    def show_dashboard(self):
+        self._hidden_by_user = False
+        self.dashboard.deiconify()
+        self.controls.deiconify()
+        self._apply_desktop_widget_style()
+        self._position_controls()
+        self._show_desktop = self._check_show_desktop()
+        hwnd = self._dashboard_hwnd()
+        if hwnd:
+            self._apply_widget_z_order(hwnd)
+
+    def hide_dashboard(self):
+        self._hidden_by_user = True
+        self.dashboard.withdraw()
+        self.controls.withdraw()
+
+    def _row_text(self, label, fi):
+        if fi._last_ok is True:
+            value = fi._last_text
+        elif fi._last_ok is False:
+            value = "!"
+        else:
+            value = "…"
+        return f"{label}: {value}"
+
+    def _build_widget_groups(self):
+        """把 "融富府-大 / 融富府-小 / 融富府-待" 这类文件夹合成一个小部件:
+        标题 "融富府",下面按 大/小/待 顺序显示三行数量。"""
+        groups = {}
+        order = []
+        for fi in self.folder_icons:
+            title, label = split_folder_row_name(fi.name)
+            if label is None:
+                url_lower = (fi.url or "").lower()
+                if "/todo" in url_lower:
+                    label = "待"
+                elif "large" in url_lower:
+                    label = "大"
+                elif "small" in url_lower:
+                    label = "小"
+            if label is None:
+                key = ("single", fi.config_id)
+                row_label = fi.name or title
+                group_title = title or fi.name
+            else:
+                key = (title, fi.target_base)
+                row_label = label
+                group_title = title
+            if key not in groups:
+                groups[key] = {"title": group_title, "rows": []}
+                order.append(key)
+            groups[key]["rows"].append((row_label, fi))
+        result = []
+        for key in order:
+            group = groups[key]
+            group["rows"].sort(key=lambda pair: WIDGET_ROW_ORDER.get(pair[0], 99))
+            result.append(group)
+        return result
+
+    def _chronometer_text(self, folders):
+        latest = max((fi._last_success_at or 0 for fi in folders), default=0)
+        elapsed = max(0, int(time.time() - latest)) if latest > 0 else 0
+        hours, rem = divmod(elapsed, 3600)
+        minutes, seconds = divmod(rem, 60)
+        if hours:
+            return f"{hours}:{minutes:02d}:{seconds:02d}"
+        return f"{minutes:02d}:{seconds:02d}"
+
+    def _update_chronometers(self):
+        for label, folders in list(getattr(self, "_chronometer_labels", [])):
+            try:
+                if label.winfo_exists():
+                    text = self._chronometer_text(folders)
+                    if label.cget("text") != text:
+                        label.configure(text=text)
+            except Exception:
+                pass
+        self.root.after(1000, self._update_chronometers)
+
+    def render_dashboard(self):
+        for child in self.cards_frame.winfo_children():
+            child.destroy()
+        self._chronometer_labels = []
+        groups = self._build_widget_groups()
+        # 内容居中:拖动边缘把窗口拉大后,文字仍然居中显示
+        container = tk.Frame(self.cards_frame, bg=WIDGET_BG)
+        container.pack(expand=True)
+        self._bind_widget_interaction(container, self._show_widget_menu)
+        if not groups:
+            label = tk.Label(
+                container,
+                text="右键新建",
+                bg=WIDGET_BG,
+                fg=WIDGET_MUTED_COLOR,
+                font=(WIDGET_FONT, self._widget_font_px(9)),
+            )
+            label.pack()
+            self._bind_widget_interaction(label, self._show_widget_menu)
+            return
+        title_size = self._widget_font_px(9)
+        row_size = self._widget_font_px(9)
+        timer_size = self._widget_font_px(8)
+        for index, group in enumerate(groups):
+            if index > 0:
+                separator = tk.Frame(container, bg=WIDGET_BORDER, height=1)
+                separator.pack(fill="x", pady=2)
+                self._bind_widget_interaction(separator, self._show_widget_menu)
+            section = tk.Frame(container, bg=WIDGET_BG)
+            section.pack(fill="x")
+            self._bind_widget_interaction(section, self._show_widget_menu)
+
+            title_lbl = tk.Label(
+                section,
+                text=group["title"],
+                bg=WIDGET_BG,
+                fg=WIDGET_TITLE_COLOR,
+                font=(WIDGET_FONT, title_size, "bold"),
+                anchor="center",
+            )
+            title_lbl.pack(fill="x")
+            self._bind_widget_interaction(title_lbl, self._show_widget_menu)
+
+            for label, fi in group["rows"]:
+                color = WIDGET_ROW_COLORS.get(label, WIDGET_ROW_BLUE)
+                row_lbl = tk.Label(
+                    section,
+                    text=self._row_text(label, fi),
+                    bg=WIDGET_BG,
+                    fg=color,
+                    font=(WIDGET_FONT, row_size, "bold"),
+                    anchor="center",
+                )
+                row_lbl.pack(fill="x")
+                # 左键按住任意位置都可以拖动/拖边缘缩放,不打开网页
+                self._bind_widget_interaction(
+                    row_lbl, lambda e, f=fi: self._show_card_menu(e, f)
+                )
+            folders = [fi for _label, fi in group["rows"]]
+            chrono_lbl = tk.Label(
+                section,
+                text=self._chronometer_text(folders),
+                bg=WIDGET_BG,
+                fg=WIDGET_TIMER_COLOR,
+                font=(WIDGET_FONT, timer_size, "bold"),
+                anchor="center",
+            )
+            chrono_lbl.pack(fill="x", pady=(1, 0))
+            self._bind_widget_interaction(chrono_lbl, self._show_widget_menu)
+            self._chronometer_labels.append((chrono_lbl, folders))
+        self._apply_saved_size()
+        self._position_controls()
+
+    def _apply_saved_size(self):
+        """用户拖动边缘设过固定尺寸时,字体变大后保证窗口不会小于内容所需尺寸。"""
+        if not self._widget_width or not self._widget_height:
+            return
+        try:
+            self.dashboard.update_idletasks()
+            w = max(int(self._widget_width), self.dashboard.winfo_reqwidth())
+            h = max(int(self._widget_height), self.dashboard.winfo_reqheight())
+            self._widget_width, self._widget_height = w, h
+            x, y = self.dashboard.winfo_x(), self.dashboard.winfo_y()
+            self.dashboard.geometry(f"{w}x{h}+{x}+{y}")
+        except Exception:
+            pass
+
+    def _show_widget_menu(self, event):
+        menu = tk.Menu(self.dashboard, tearoff=0)
+        menu.add_command(label="刷新全部(&R)", command=self._on_refresh_all_clicked)
+        menu.add_command(label="新建文件夹(&N)", command=self._on_new_icon_clicked)
+        menu.add_separator()
+        menu.add_command(label="隐藏到托盘(&H)", command=self.hide_dashboard)
+        menu.add_command(label="退出(&X)", command=self._on_quit_clicked)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _show_card_menu(self, event, fi):
+        menu = tk.Menu(self.dashboard, tearoff=0)
+        menu.add_command(label="浏览图片(&O)", command=fi._on_open)
+        menu.add_command(label="编辑此文件夹(&E)", command=fi._on_edit)
+        menu.add_command(label="立即刷新(&S)", command=fi._on_refresh)
+        proxy = self.proxies.get(fi.target_base)
+        if proxy:
+            menu.add_command(
+                label=f"编辑HTTP API服务器(&H,本机端口{proxy.port})",
+                command=lambda f=fi: self.toggle_proxy_for(f),
+            )
+        else:
+            menu.add_command(
+                label="建立HTTP API服务器(&H)",
+                command=lambda f=fi: self.toggle_proxy_for(f),
+            )
+        menu.add_separator()
+        menu.add_command(label="删除该文件夹(&D)", command=fi._on_remove)
+        menu.add_separator()
+        menu.add_command(label="新建文件夹(&N)", command=self._on_new_icon_clicked)
+        menu.add_command(label="刷新全部(&R)", command=self._on_refresh_all_clicked)
+        menu.add_command(label="退出(&X)", command=self._on_quit_clicked)
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    # ---- 新建 / 编辑对话框 ----
 
     def _on_new_icon_clicked(self, icon=None, item=None):
-        # pystray 的菜单回调运行在后台线程,tkinter 窗口必须在主线程创建,
-        # 用 root.after 把弹窗操作调度回 tkinter 的主循环线程。
-        self.root.after(
-            0,
+        # 可能来自 pystray 后台线程,统一排队回主线程再弹窗。
+        self._post_ui(
             lambda: self._show_icon_dialog(
-                "新建图标",
+                "新建文件夹",
                 "",
                 EXAMPLE_URL,
                 None,
                 lambda name, url, color: self.add_folder_icon(
                     name, url, persist=True, color=color
                 ),
-            ),
+            )
         )
 
     def request_edit(self, fi):
-        self.root.after(
-            0,
+        self._post_ui(
             lambda: self._show_icon_dialog(
-                "编辑图标",
+                "编辑文件夹",
                 fi.name,
                 fi.url,
                 fi.color,
                 lambda name, url, color: self.edit_folder_icon(fi, name, url, color),
-            ),
+            )
         )
 
     def _show_icon_dialog(self, title, initial_name, initial_url, initial_color, on_submit):
@@ -515,7 +1266,7 @@ class TrayApp:
         url_var = tk.StringVar(value=initial_url)
 
         rows = [
-            ("名称(悬停显示):", name_var),
+            ("名称(仪表盘显示):", name_var),
             ("URL(文件夹的 API 地址):", url_var),
         ]
         name_entry = None
@@ -603,6 +1354,7 @@ class TrayApp:
         if persist:
             self.config["icons"].append(fi.to_config())
             save_config(self.config)
+        self.render_dashboard()
         return fi
 
     def edit_folder_icon(self, fi, name, url, color=None):
@@ -610,9 +1362,7 @@ class TrayApp:
         fi.url = url
         fi.color = color if color in ICON_COLOR_RGB else None
         fi.browse_url = None
-        fi.icon.title = f"{name}: 加载中..."[:127]
-        # 先按已知的数字用新颜色重画一次,颜色改动不用等下一次网络请求就能看到。
-        fi.icon.icon = make_icon_image(fi._last_text, fi.bg_color)
+        fi._last_ok = None
         for c in self.config["icons"]:
             if c.get("id") == fi.config_id:
                 c["name"] = name
@@ -625,6 +1375,7 @@ class TrayApp:
         else:
             self.config["icons"].append(fi.to_config())
         save_config(self.config)
+        self.render_dashboard()
         fi._on_refresh()
 
     def remove_folder_icon(self, fi):
@@ -633,13 +1384,14 @@ class TrayApp:
         fi.stop()
         self.config["icons"] = [c for c in self.config["icons"] if c.get("id") != fi.config_id]
         save_config(self.config)
+        self.render_dashboard()
 
     # ---- HTTP API 服务器(局域网 -> Tailscale 反向代理) ----
 
     def toggle_proxy_for(self, fi):
         target = fi.target_base
         if target in self.proxies:
-            self.root.after(0, lambda: self._show_proxy_edit_dialog(target))
+            self._post_ui(lambda: self._show_proxy_edit_dialog(target))
             return
         existing = next(
             (e for e in self.config["proxies"] if e.get("target") == target), None
@@ -648,7 +1400,7 @@ class TrayApp:
             self._start_proxy_and_notify(target, existing["port"])
         else:
             default_port = urlsplit(target).port or 8000
-            self.root.after(0, lambda: self._show_proxy_dialog(target, default_port))
+            self._post_ui(lambda: self._show_proxy_dialog(target, default_port))
 
     def _show_proxy_edit_dialog(self, target):
         # 代理可能在弹窗排队等待主线程期间被别处(比如另一个指向同一主机的图标)关掉了。
@@ -772,8 +1524,8 @@ class TrayApp:
         try:
             self.start_proxy(target, port, persist=True)
         except OSError as exc:
-            self.root.after(
-                0, lambda: messagebox.showerror("错误", f"无法监听端口 {port}:\n{exc}")
+            self._post_ui(
+                lambda: messagebox.showerror("错误", f"无法监听端口 {port}:\n{exc}")
             )
             return
         self._notify_proxy_started(target, port)
@@ -785,7 +1537,7 @@ class TrayApp:
             f"http://{lan_ip}:{port}/\n\n"
             f"该地址会转发到:\n{target}"
         )
-        self.root.after(0, lambda: messagebox.showinfo("HTTP API 服务器已启动", message))
+        self._post_ui(lambda: messagebox.showinfo("HTTP API 服务器已启动", message))
 
     def start_proxy(self, target, port, persist):
         proxy = LocalProxyServer(target, port)  # 端口被占用会在这里抛 OSError
@@ -838,18 +1590,28 @@ class TrayApp:
         subprocess.Popen(cmd, cwd=str(Path(__file__).resolve().parent))
 
     def _on_quit_clicked(self, icon=None, item=None):
+        # 可能来自托盘菜单(后台线程)或仪表盘按钮(主线程),统一回主线程收尾退出。
+        self._post_ui(self._finish_quit)
+
+    def _finish_quit(self):
         for fi in list(self.folder_icons):
             fi.stop()
         self._shutdown_proxies()
+        if _user32 is not None:
+            try:
+                if self._helper_hwnd:
+                    _user32.DestroyWindow(self._helper_hwnd)
+            except Exception:
+                pass
         try:
             self.main_icon.visible = False
             self.main_icon.stop()
         except Exception:
             pass
-        self.root.after(0, self.root.quit)
+        self.root.quit()
 
     def run(self):
-        debug_log(f"=== tray_app 启动,配置里有 {len(self.config['icons'])} 个图标 ===")
+        debug_log(f"=== tray_app 启动,配置里有 {len(self.config['icons'])} 个文件夹 ===")
         needs_save = False
         for i, item in enumerate(self.config["icons"]):
             if "id" not in item:
@@ -857,7 +1619,7 @@ class TrayApp:
                 needs_save = True
             if i > 0:
                 time.sleep(ICON_STARTUP_STAGGER_SECONDS)
-            debug_log(f"准备添加图标 name={item.get('name')} url={item.get('url')}")
+            debug_log(f"准备添加文件夹 name={item.get('name')} url={item.get('url')}")
             self.add_folder_icon(
                 item.get("name", "未命名"),
                 item.get("url", ""),
@@ -865,11 +1627,16 @@ class TrayApp:
                 config_id=item["id"],
                 color=item.get("color"),
             )
-        debug_log("所有图标已添加完毕(各自的 icon.run()/轮询线程已经在后台起来了)")
+        debug_log("所有文件夹已添加完毕(各自的轮询线程已经在后台起来了)")
         if needs_save:
             save_config(self.config)
         self._autostart_proxies()
-        debug_log("_autostart_proxies() 完成,准备起主图标线程")
+        debug_log("_autostart_proxies() 完成,准备显示仪表盘并起托盘控制图标")
+        self.render_dashboard()
+        self._place_dashboard()
+        self.show_dashboard()
+        self.root.after(100, self._watch_desktop_state)
+        self.root.after(1000, self._update_chronometers)
         threading.Thread(target=self.main_icon.run, daemon=True).start()
         self.root.mainloop()
 
