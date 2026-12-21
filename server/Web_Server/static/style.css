@@ -259,7 +259,7 @@ body.viewer-body {
   font-size: 15px;
 }
 
-/* 3天后 / 撤销 / 删除:手指头大小的圆形按钮,上排"3天后"和"撤销",
+/* 移到精 / 撤销 / 删除:手指头大小的圆形按钮,上排"移到精"和"撤销",
    下排单独一个"删除"。 */
 .panel-actions {
   display: flex;
@@ -287,7 +287,7 @@ body.viewer-body {
   line-height: 1;
 }
 
-.ov-btn.postpone {
+.ov-btn.pick {
   background: rgba(26, 115, 232, 0.9);
   font-weight: 600;
 }

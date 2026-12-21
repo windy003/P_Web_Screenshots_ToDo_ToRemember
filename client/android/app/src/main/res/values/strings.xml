@@ -12,6 +12,8 @@
     <string name="label_browse_big">大 的浏览地址</string>
     <string name="label_browse_small">小 的浏览地址</string>
     <string name="label_browse_todo">待 的浏览地址</string>
+    <string name="label_browse_sp_l">精L 的浏览地址</string>
+    <string name="label_browse_sp_s">精S 的浏览地址</string>
     <string name="hint_browse">文件夹的网页浏览地址(可选)</string>
     <string name="label_browse_section">点击下方按钮,打开对应文件夹的浏览页面</string>
     <string name="error_browse_empty">还没有设置这个分类的浏览地址</string>
@@ -28,11 +30,15 @@
     <string name="example_browse_big">http://192.168.2.56:5011/browse/Large_To_Remember</string>
     <string name="example_browse_small">http://192.168.2.56:5011/browse/Small_To_Remember</string>
     <string name="example_browse_todo">http://192.168.2.56:5011/browse/ToDo</string>
+    <string name="example_browse_sp_l">http://192.168.2.56:5011/browse/Special_Picked_L</string>
+    <string name="example_browse_sp_s">http://192.168.2.56:5011/browse/Special_Picked_S</string>
     <string name="default_text_size">10</string>
     <string name="default_line_spacing">1</string>
     <string name="row_label_big">大</string>
     <string name="row_label_small">小</string>
     <string name="row_label_todo">待</string>
+    <string name="row_label_sp_l">精L</string>
+    <string name="row_label_sp_s">精S</string>
     <string name="btn_add">添加</string>
     <string name="btn_cancel">取消</string>
     <string name="error_empty">名称不能为空</string>

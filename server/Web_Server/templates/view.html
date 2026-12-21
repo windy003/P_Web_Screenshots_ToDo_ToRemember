@@ -37,8 +37,8 @@
 
         <div class="panel-actions">
           <div class="panel-actions-row">
-            {% if show_postpone %}
-            <button id="postpone-btn" class="ov-btn round postpone" type="button">3天后</button>
+            {% if show_pick %}
+            <button id="pick-btn" class="ov-btn round pick" type="button">移到精</button>
             {% endif %}
             <button id="undo-btn" class="ov-btn round undo" type="button" disabled>撤销</button>
           </div>
@@ -318,14 +318,14 @@
       img.classList.remove("panning");
     });
 
-    var postponeBtn = document.getElementById("postpone-btn");
-    if (postponeBtn) {
-      postponeBtn.addEventListener("click", function () {
-        postponeBtn.disabled = true;
-        postponeBtn.textContent = "…";
-        fetch("{{ url_for('postpone', key=key, filename=filename) }}", { method: "POST" })
+    var pickBtn = document.getElementById("pick-btn");
+    if (pickBtn) {
+      pickBtn.addEventListener("click", function () {
+        pickBtn.disabled = true;
+        pickBtn.textContent = "…";
+        fetch("{{ url_for('pick_image', key=key, filename=filename) }}", { method: "POST" })
           .then(function (resp) {
-            if (!resp.ok) throw new Error("postpone failed");
+            if (!resp.ok) throw new Error("pick failed");
             return resp.json();
           })
           .then(function () {
@@ -337,8 +337,8 @@
             {% endif %}
           })
           .catch(function () {
-            postponeBtn.disabled = false;
-            postponeBtn.textContent = "3天后";
+            pickBtn.disabled = false;
+            pickBtn.textContent = "移到精";
             alert("操作失败,请重试");
           });
       });
@@ -370,7 +370,7 @@
       });
     }
 
-    // ---- 撤销:删除/3天后最多能记住最近 5 步,点一下挪回上一步操作前的状态。
+    // ---- 撤销:删除/移到精最多能记住最近 5 步,点一下挪回上一步操作前的状态。
     // 撤销的图片可能属于任何一个文件夹(不一定是当前正在看的这个),所以
     // 撤销成功后直接跳到那张图恢复后所在文件夹的全屏查看页,而不是退回网格页。 ----
     var undoBtn = document.getElementById("undo-btn");

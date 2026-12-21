@@ -1,15 +1,17 @@
 # 服务端(Flask)
 
-在 Win11 上运行,把三个本地文件夹通过网页和 API 暴露出去。
+在 Win11 上运行,把五个本地文件夹通过网页和 API 暴露出去。
 
 ## 配置
 
-复制 `.env.example` 为 `.env`,把三个 key 的值改成你自己的文件夹路径(某一项留空/删除表示不启用该分类):
+复制 `.env.example` 为 `.env`,把五个 key 的值改成你自己的文件夹路径(某一项留空/删除表示不启用该分类):
 
 ```
 Small_To_Remember=D:\Pictures\Small_To_Remember
 Large_To_Remember=D:\Pictures\Large_To_Remember
 ToDo=D:\Pictures\ToDo
+Special_Picked_L=D:\Pictures\Special_Picked_L
+Special_Picked_S=D:\Pictures\Special_Picked_S
 ```
 
 ## 运行
@@ -31,14 +33,19 @@ python -m venv .venv
 
 ## 接口
 
-- `GET /` 网页首页,显示三个文件夹卡片和各自(`Reached_3_Days` 里)的图片数量。
-- `GET /api/folders` 返回三个文件夹的 `{key, count, browse_url, configured}` 列表。
-- `GET /api/folders/<key>/count` 返回单个文件夹的图片数量,`key` 是 `Small_To_Remember` / `Large_To_Remember` / `ToDo` 之一。
+- `GET /` 网页首页,显示五个文件夹卡片和各自(`releasing` 里)的图片数量。
+- `GET /api/folders` 返回五个文件夹的 `{key, count, browse_url, configured}` 列表。
+- `GET /api/folders/<key>/count` 返回单个文件夹的图片数量,`key` 是 `Small_To_Remember` / `Large_To_Remember` / `ToDo` / `Special_Picked_L` / `Special_Picked_S` 之一。
 - `GET /browse/<key>` 图片网格浏览页,按图片修改时间从旧到新排序。
-- `GET /view/<key>/<index>` 单张图片全屏查看页,支持"上一张/下一张"和"3天后"
+- `GET /view/<key>/<index>` 单张图片全屏查看页,支持"上一张/下一张"、"移到精"和"删除"
   (点击图片可以显示/隐藏悬浮的操作按钮,也支持键盘左右方向键、空格/Esc)。
 - `GET /media/<key>/<filename>` 图片原始文件。
-- `POST /api/postpone/<key>/<filename>` "3天后"按钮调用的接口:把图片从
-  `Reached_3_Days` 挪回上层文件夹并重置修改时间,相当于延后 3 天再提醒。
+- `POST /api/pick/<key>/<filename>` "移到精"按钮调用的接口:大(`Large_To_Remember`)
+  的图片挪进 `Special_Picked_L`,小(`Small_To_Remember`)的挪进 `Special_Picked_S`,
+  保留原修改时间,支持撤销。`ToDo` 和两个精文件夹本身不支持这个操作。
+  两个精文件夹每天 8:00 由 `Move_To_3_Days_Later_Script` 清理,各自最多保留 50 张
+  (从最旧的删)。
+- `POST /api/delete/<key>/<filename>` "删除"按钮调用的接口:把图片挪进 `.trash` 暂存,
+  支持撤销;`.trash` 每天 8:00 检查,超过 50 张时从最早删除的开始清掉,只留 50 张。
 
 PC 托盘客户端和 Android 小部件都是通过 `/api/folders/<key>/count` 拿到数量和浏览地址的。

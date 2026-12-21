@@ -15,14 +15,31 @@ IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
 # 网页/App 浏览、计数用到的都是 releasing 子文件夹的内容。
 RELEASING_DIR_NAME = "releasing"
 
-# 固定的三个文件夹 key,对应 .env 中的配置项
-FOLDER_KEYS = ["Small_To_Remember", "Large_To_Remember", "ToDo"]
+# 固定的文件夹 key,对应 .env 中的配置项
+FOLDER_KEYS = [
+    "Small_To_Remember",
+    "Large_To_Remember",
+    "ToDo",
+    "Special_Picked_L",
+    "Special_Picked_S",
+]
 
-# ToDo 不走"放满 3 天才放出"的流程:文件夹里一有图片就要立刻在网页/小部件里
-# 看到。跟 Move_To_3_Days_Later_Script 那边保持一致(那边也会跳过这些 key)。
-IMMEDIATE_FOLDER_KEYS = {"ToDo"}
+# "精"文件夹:浏览页里的"移到精"按钮会把图片挪进对应的精文件夹 ——
+# 大(Large_To_Remember) -> Special_Picked_L,小(Small_To_Remember) -> Special_Picked_S。
+# ToDo 和精文件夹本身不显示这个按钮(不在映射表里)。每个精文件夹每天 8:00
+# 由 Move_To_3_Days_Later_Script 清理,各自最多保留 50 张(从最旧的删)。
+SPECIAL_PICKED_FOR_KEY = {
+    "Large_To_Remember": "Special_Picked_L",
+    "Small_To_Remember": "Special_Picked_S",
+}
+SPECIAL_PICKED_KEYS = set(SPECIAL_PICKED_FOR_KEY.values())
 
-# "删除"/"3天后"支持撤销:被删除的图片先挪进各自文件夹下的这个隐藏子目录
+# ToDo / 精文件夹不走"放满 3 天才放出"的流程:文件夹里一有图片就要
+# 立刻在网页/小部件里看到。跟 Move_To_3_Days_Later_Script 那边保持一致
+# (那边也会跳过这些 key)。
+IMMEDIATE_FOLDER_KEYS = {"ToDo"} | SPECIAL_PICKED_KEYS
+
+# "删除"/"移到精"支持撤销:被删除的图片先挪进各自文件夹下的这个隐藏子目录
 # (而不是直接从磁盘抹掉),撤销时再挪回 releasing。撤销栈最多记录这么多步,
 # 超出的最老一步会被"finalize"——如果是删除操作,这时才真正把文件从磁盘删掉。
 TRASH_DIR_NAME = ".trash"
@@ -177,7 +194,7 @@ def view_image(key, index):
         total=len(images),
         prev_index=prev_index,
         next_index=next_index,
-        show_postpone=key not in IMMEDIATE_FOLDER_KEYS,
+        show_pick=key in SPECIAL_PICKED_FOR_KEY,
     )
 
 
@@ -202,7 +219,7 @@ def _unique_name(dir_path: Path, filename: str) -> str:
 
 def _finalize_undo_entry(entry: dict) -> None:
     """一步操作被挤出撤销栈(超过 UNDO_MAX_STEPS)后彻底定型:
-    删除操作这时才真正从磁盘上抹掉暂存的文件;3天后操作本来就已经是
+    删除操作这时才真正从磁盘上抹掉暂存的文件;移到精的操作本来就已经是
     最终状态,不用处理。"""
     if entry["action"] == "delete":
         base_path = get_folder_path(entry["key"])
@@ -217,37 +234,35 @@ def _push_undo(entry: dict) -> None:
         _finalize_undo_entry(UNDO_STACK.pop(0))
 
 
-@app.route("/api/postpone/<key>/<path:filename>", methods=["POST"])
-def postpone(key, filename):
-    """"3天后"按钮:把图片从 releasing 挪回最上层文件夹,重置修改时间,
-    回到流程最开始 —— 等再放满 3 天、且轮到当天的放出窗口,才会又出现在 releasing 里。"""
+@app.route("/api/pick/<key>/<path:filename>", methods=["POST"])
+def pick_image(key, filename):
+    """"移到精"按钮:把图片从当前文件夹的 releasing 挪进对应的精文件夹
+    (大 -> Special_Picked_L,小 -> Special_Picked_S)的 releasing。
+    保留原修改时间,方便按新旧排序/清理;支持撤销。"""
     if not _is_plain_filename(filename):
         abort(400, description="非法文件名")
-    if key in IMMEDIATE_FOLDER_KEYS:
-        abort(400, description=f"'{key}' 不使用 3 天后机制,无法推迟")
+    target_key = SPECIAL_PICKED_FOR_KEY.get(key)
+    if target_key is None:
+        abort(400, description=f"'{key}' 文件夹不支持移到精")
 
-    releasing_path = get_releasing_path(key)
-    base_path = get_folder_path(key)
-
-    src = releasing_path / filename
+    src = get_releasing_path(key) / filename
     if not src.is_file():
         abort(404, description="图片不存在或已被处理")
 
     original_mtime = src.stat().st_mtime
 
-    base_path.mkdir(parents=True, exist_ok=True)
-    dest_name = _unique_name(base_path, filename)
-    dest = base_path / dest_name
+    sp_releasing = get_releasing_path(target_key)
+    sp_releasing.mkdir(parents=True, exist_ok=True)
+    dest_name = _unique_name(sp_releasing, filename)
 
-    src.rename(dest)
-    now = time.time()
-    os.utime(dest, (now, now))  # 重置修改时间,让 3 天计时重新开始
+    src.rename(sp_releasing / dest_name)
 
     _push_undo({
-        "action": "postpone",
+        "action": "pick",
         "key": key,
+        "target": target_key,
         "filename": filename,
-        "postponed_name": dest_name,
+        "picked_name": dest_name,
         "mtime": original_mtime,
     })
 
@@ -272,7 +287,13 @@ def delete_image(key, filename):
 
     original_mtime = target.stat().st_mtime
     trash_name = _unique_name(trash_dir, filename)
-    target.rename(trash_dir / trash_name)
+    trash_path = trash_dir / trash_name
+    target.rename(trash_path)
+    # 把 .trash 里文件的 mtime 记成删除时刻:Move_To_3_Days_Later_Script 每天
+    # 8:00 检查 .trash,超过 50 张时按 mtime 从旧到新清掉(也就是最早删除的先删)。
+    # 撤销时用的是下面 undo 记录里的 original_mtime,不受影响。
+    now = time.time()
+    os.utime(trash_path, (now, now))
 
     _push_undo({
         "action": "delete",
@@ -292,7 +313,7 @@ def undo_status():
 
 @app.route("/api/undo", methods=["POST"])
 def undo():
-    """撤销栈顶的一步操作(删除或3天后),把图片挪回 releasing。"""
+    """撤销栈顶的一步操作(删除或移到精),把图片挪回 releasing。"""
     if not UNDO_STACK:
         abort(400, description="没有可撤销的操作")
 
@@ -304,8 +325,8 @@ def undo():
 
     if entry["action"] == "delete":
         src = base_path / TRASH_DIR_NAME / entry["trash_name"]
-    else:  # postpone
-        src = base_path / entry["postponed_name"]
+    else:  # pick:从对应的精文件夹挪回原来所在的文件夹
+        src = get_releasing_path(entry["target"]) / entry["picked_name"]
 
     if not src.is_file():
         abort(404, description="要撤销的图片已不存在,可能已被其它流程处理")

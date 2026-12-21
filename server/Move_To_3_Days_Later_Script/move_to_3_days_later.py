@@ -10,11 +10,20 @@ Web_Server/app.py 立即搬进 releasing 展示,不等 3 天:
    平均每分钟要放几张,在 RELEASE_START_HOUR 到
    RELEASE_START_HOUR + RELEASE_WINDOW_HOURS 之间(默认 8:00-16:00)把这些
    图片匀速地从 Reached_3_Days 挪到 releasing 子文件夹。
+3. 同样在每天 RELEASE_START_HOUR 点(默认 8:00),检查每个文件夹下的 .trash
+   暂存目录,图片超过 TRASH_MAX_IMAGES(默认 50 张)时从最旧的(mtime 最早的,
+   也就是最早删除的)开始删,只保留 50 张。Web_Server 删除图片时会把它挪进
+   .trash 并把 mtime 记成删除时刻。
+4. 同样在每天 RELEASE_START_HOUR 点(默认 8:00),检查两个"精"文件夹
+   (Special_Picked_L / Special_Picked_S)各自的图片总数,超过
+   SPECIAL_PICKED_MAX(默认 50 张)时从最旧的(mtime 最早的)开始删除,
+   各自只保留最新的 50 张。
 
 Web_Server 的网页/API、以及 Android 小部件看到的图片数量和列表,都是
 releasing 子文件夹里的内容 —— 也就是"已经到期、并且已经轮到今天放出"的图片。
-Android 端点"3天后",会把图片从 releasing 挪回最上层文件夹并重置时间,回到
-流程的最开始。
+Android/网页端点"移到精",会把图片从 releasing 挪进对应的"精"文件夹(大 ->
+Special_Picked_L,小 -> Special_Picked_S)。"精"文件夹不走 3 天流程,每天 8:00
+各自最多保留 SPECIAL_PICKED_MAX(默认 50)张,超出时从最旧的开始删。
 
 用法:
     python move_to_3_days_later.py
@@ -35,15 +44,28 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 ENV_PATH = SCRIPT_DIR.parent / "Web_Server" / ".env"
 STATE_PATH = SCRIPT_DIR / "release_state.json"
 
-# 固定的三个文件夹 key,跟 Web_Server/app.py 保持一致。
-FOLDER_KEYS = ["Small_To_Remember", "Large_To_Remember", "ToDo"]
+# 固定的文件夹 key,跟 Web_Server/app.py 保持一致。
+FOLDER_KEYS = [
+    "Small_To_Remember",
+    "Large_To_Remember",
+    "ToDo",
+    "Special_Picked_L",
+    "Special_Picked_S",
+]
 
-# ToDo 不走"放满 3 天才放出"的流程,这里完全跳过,由 Web_Server/app.py
-# 在每次访问时把 ToDo 根目录下的新图片直接搬进 releasing。
-IMMEDIATE_FOLDER_KEYS = {"ToDo"}
+# 浏览页"移到精"把图片挪进来的两个"精"文件夹:大 -> _L,小 -> _S。
+# 每个文件夹各自最多保留 DEFAULT_SPECIAL_PICKED_MAX_IMAGES 张。
+SPECIAL_PICKED_KEYS = ["Special_Picked_L", "Special_Picked_S"]
+DEFAULT_SPECIAL_PICKED_MAX_IMAGES = 50
+DEFAULT_TRASH_MAX_IMAGES = 50  # 每个文件夹的 .trash 最多保留的图片数
+
+# ToDo / 精文件夹不走"放满 3 天才放出"的流程,这里完全跳过,
+# 由 Web_Server/app.py 在每次访问时把根目录下的新图片直接搬进 releasing。
+IMMEDIATE_FOLDER_KEYS = {"ToDo", *SPECIAL_PICKED_KEYS}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"}
 REACHED_DIR_NAME = "Reached_3_Days"
 RELEASING_DIR_NAME = "releasing"
+TRASH_DIR_NAME = ".trash"  # 跟 Web_Server/app.py 里的删除暂存目录保持一致
 
 # 下面几个都可以在 .env 里加同名的一行来覆盖默认值。
 DEFAULT_CHECK_INTERVAL_SECONDS = 60
@@ -121,6 +143,52 @@ def scan_reached(key: str, base_path: Path, seconds_threshold: float) -> int:
     return moved
 
 
+def trim_trash(key: str, base_path: Path, max_images: int) -> int:
+    """.trash 暂存目录最多保留 max_images 张图片:超过时按 mtime 从旧到新
+    (也就是最早删除的)删掉多出来的部分。Web_Server 删除图片时会把文件的
+    mtime 记成删除时刻,所以撤销栈里最新的几步通常不会先被删掉。"""
+    trash_path = base_path / TRASH_DIR_NAME
+    if not trash_path.is_dir():
+        return 0
+    candidates = list_images(trash_path)  # 已按 mtime 旧 -> 新排序
+    excess = len(candidates) - max_images
+    if excess <= 0:
+        return 0
+    removed = 0
+    for entry in candidates[:excess]:
+        try:
+            entry.unlink()
+        except OSError as exc:
+            log(f"[{key}] 清理 .trash 失败: {entry.name} ({exc})")
+            continue
+        removed += 1
+        log(f"[{key}] .trash 超过 {max_images} 张上限,已删除最旧的: {entry.name}")
+    if removed:
+        log(f"[{key}] .trash 清理完成,共删除 {removed} 张,当前保留 {len(candidates) - removed} 张。")
+    return removed
+
+
+def trim_special_picked(key: str, base_path: Path, max_images: int) -> int:
+    """"精"文件夹(Special_Picked_L / _S)各自最多保留 max_images 张图片:
+    超过时按 mtime 从旧到新删掉多出来的部分。根目录和 releasing 里的图片合并计算。"""
+    candidates = list_images(base_path) + list_images(base_path / RELEASING_DIR_NAME)
+    excess = len(candidates) - max_images
+    if excess <= 0:
+        return 0
+    removed = 0
+    for entry in candidates[:excess]:  # list_images 已按 mtime 旧 -> 新排序
+        try:
+            entry.unlink()
+        except OSError as exc:
+            log(f"[{key}] 清理超出上限的图片失败: {entry.name} ({exc})")
+            continue
+        removed += 1
+        log(f"[{key}] 超过 {max_images} 张上限,已删除最旧的: {entry.name}")
+    if removed:
+        log(f"[{key}] 清理完成,共删除 {removed} 张,当前保留 {len(candidates) - removed} 张。")
+    return removed
+
+
 def release_batch(key: str, base_path: Path, count: int) -> int:
     """从 Reached_3_Days 里挑最老的 count 张图片放到 releasing 文件夹。"""
     if count <= 0:
@@ -140,6 +208,8 @@ def run_tick(
     release_window_hours: float,
     seconds_threshold: float,
     now_dt: datetime = None,
+    special_picked_max: int = DEFAULT_SPECIAL_PICKED_MAX_IMAGES,
+    trash_max: int = DEFAULT_TRASH_MAX_IMAGES,
 ) -> None:
     """跑一轮检查:该扫描的扫描,该放出的放出。会原地修改并保存 state。"""
     now_dt = now_dt or datetime.now()
@@ -151,6 +221,22 @@ def run_tick(
     window_minutes = release_window_hours * 60
 
     folders = load_folders()
+
+    # 每天到了开始时间,检查所有文件夹(包括 ToDo 和精文件夹)的 .trash,
+    # 超过 trash_max 张时从最旧的开始删。
+    if now_dt >= window_start and state.get("_trash_cleaned_date") != today_str:
+        for key, base_path in folders.items():
+            trim_trash(key, base_path, trash_max)
+        state["_trash_cleaned_date"] = today_str
+
+    # 同样每天做一次:每个"精"文件夹各自最多保留 special_picked_max 张,从最旧的删。
+    if now_dt >= window_start and state.get("_special_picked_trimmed_date") != today_str:
+        for sp_key in SPECIAL_PICKED_KEYS:
+            sp_path = folders.get(sp_key)
+            if sp_path is not None:
+                trim_special_picked(sp_key, sp_path, special_picked_max)
+        state["_special_picked_trimmed_date"] = today_str
+
     for key, base_path in folders.items():
         if key in IMMEDIATE_FOLDER_KEYS:
             continue  # 交给 Web_Server/app.py 立即放出,这里不处理
@@ -209,11 +295,17 @@ def main():
             release_window_hours = float(
                 os.environ.get("RELEASE_WINDOW_HOURS", str(DEFAULT_RELEASE_WINDOW_HOURS))
             )
+            special_picked_max = int(os.environ.get(
+                "SPECIAL_PICKED_MAX", str(DEFAULT_SPECIAL_PICKED_MAX_IMAGES)
+            ))
+            trash_max = int(os.environ.get("TRASH_MAX_IMAGES", str(DEFAULT_TRASH_MAX_IMAGES)))
             run_tick(
                 state,
                 release_start_hour,
                 release_window_hours,
                 days_threshold * 24 * 60 * 60,
+                special_picked_max=special_picked_max,
+                trash_max=trash_max,
             )
             time.sleep(interval_seconds)
     except KeyboardInterrupt:

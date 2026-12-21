@@ -119,6 +119,34 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:text="@string/label_browse_sp_l"
+            android:layout_marginTop="8dp" />
+
+        <EditText
+            android:id="@+id/edit_browse_sp_l"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/hint_browse"
+            android:text="@string/example_browse_sp_l"
+            android:inputType="textUri" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/label_browse_sp_s"
+            android:layout_marginTop="8dp" />
+
+        <EditText
+            android:id="@+id/edit_browse_sp_s"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="@string/hint_browse"
+            android:text="@string/example_browse_sp_s"
+            android:inputType="textUri" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:text="@string/label_text_size"
             android:layout_marginTop="16dp" />
 
@@ -199,6 +227,30 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/row_label_todo" />
+
+        </RadioGroup>
+
+        <!-- 精L / 精S 单独一行,五个按钮挤在同一行在小屏手机上会放不下 -->
+        <RadioGroup
+            android:id="@+id/browse_radio_group_picked"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center"
+            android:layout_marginTop="4dp">
+
+            <RadioButton
+                android:id="@+id/radio_browse_sp_l"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="24dp"
+                android:text="@string/row_label_sp_l" />
+
+            <RadioButton
+                android:id="@+id/radio_browse_sp_s"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/row_label_sp_s" />
 
         </RadioGroup>
 
