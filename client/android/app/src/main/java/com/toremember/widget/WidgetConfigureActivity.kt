@@ -12,8 +12,8 @@ import android.widget.Toast
 
 /**
  * 新建小部件或编辑已有小部件时弹出的配置界面:输入"名称",以及"大/小/待"三个分类
- * 各自的 API URL 和浏览地址,外加"精L/精S"(Special_Picked_L / Special_Picked_S)
- * 两个精文件夹的浏览地址。底部的单选按钮用于直接跳转到对应分类的浏览页面。
+ * 各自的 API URL 和浏览地址,外加"精大/精小"(Special_Picked_L / Special_Picked_S)
+ * 两个精文件夹的 API URL 和浏览地址。底部的单选按钮用于直接跳转到对应分类的浏览页面。
  * 提交后保存到 SharedPreferences,并立即触发一次小部件刷新。
  */
 class WidgetConfigureActivity : Activity() {
@@ -46,6 +46,8 @@ class WidgetConfigureActivity : Activity() {
         val editBrowseBig = findViewById<EditText>(R.id.edit_browse_big)
         val editBrowseSmall = findViewById<EditText>(R.id.edit_browse_small)
         val editBrowseTodo = findViewById<EditText>(R.id.edit_browse_todo)
+        val editUrlSpL = findViewById<EditText>(R.id.edit_url_sp_l)
+        val editUrlSpS = findViewById<EditText>(R.id.edit_url_sp_s)
         val editBrowseSpL = findViewById<EditText>(R.id.edit_browse_sp_l)
         val editBrowseSpS = findViewById<EditText>(R.id.edit_browse_sp_s)
         val editTextSize = findViewById<EditText>(R.id.edit_text_size)
@@ -62,7 +64,13 @@ class WidgetConfigureActivity : Activity() {
             editBrowseBig.setText(WidgetPrefs.getBrowseBig(this, appWidgetId))
             editBrowseSmall.setText(WidgetPrefs.getBrowseSmall(this, appWidgetId))
             editBrowseTodo.setText(WidgetPrefs.getBrowseTodo(this, appWidgetId))
-            // 老版本保存的小部件还没有精L/精S这一项,回填默认地址,不用手动再填一遍。
+            // 老版本保存的小部件还没有精大/精小这一项,回填默认地址,不用手动再填一遍。
+            editUrlSpL.setText(
+                WidgetPrefs.getUrlSpL(this, appWidgetId) ?: getString(R.string.example_url_sp_l)
+            )
+            editUrlSpS.setText(
+                WidgetPrefs.getUrlSpS(this, appWidgetId) ?: getString(R.string.example_url_sp_s)
+            )
             editBrowseSpL.setText(
                 WidgetPrefs.getBrowseSpL(this, appWidgetId) ?: getString(R.string.example_browse_sp_l)
             )
@@ -85,6 +93,8 @@ class WidgetConfigureActivity : Activity() {
             val browseBig = editBrowseBig.text.toString().trim()
             val browseSmall = editBrowseSmall.text.toString().trim()
             val browseTodo = editBrowseTodo.text.toString().trim()
+            val urlSpL = editUrlSpL.text.toString().trim()
+            val urlSpS = editUrlSpS.text.toString().trim()
             val browseSpL = editBrowseSpL.text.toString().trim()
             val browseSpS = editBrowseSpS.text.toString().trim()
             val textSizeInput = editTextSize.text.toString().trim()
@@ -105,7 +115,8 @@ class WidgetConfigureActivity : Activity() {
             WidgetPrefs.save(
                 this, appWidgetId, name,
                 urlBig, urlSmall, urlTodo,
-                browseBig, browseSmall, browseTodo, browseSpL, browseSpS,
+                browseBig, browseSmall, browseTodo,
+                urlSpL, urlSpS, browseSpL, browseSpS,
                 textSize, lineSpacing
             )
 
@@ -149,7 +160,8 @@ class WidgetConfigureActivity : Activity() {
         refreshBrowseCounts(
             listOf(
                 editBrowseBig, editBrowseSmall, editBrowseTodo,
-                editBrowseSpL, editBrowseSpS, editUrlBig, editUrlSmall, editUrlTodo
+                editBrowseSpL, editBrowseSpS, editUrlBig, editUrlSmall, editUrlTodo,
+                editUrlSpL, editUrlSpS
             ).map { it.text.toString().trim() }
         )
     }
