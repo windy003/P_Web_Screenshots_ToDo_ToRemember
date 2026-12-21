@@ -52,12 +52,16 @@ class ImageCountWidgetProvider : AppWidgetProvider() {
             val nameTextSize = customTextSize ?: DEFAULT_NAME_TEXT_SIZE_SP
             val rowTextSize = customTextSize ?: DEFAULT_ROW_TEXT_SIZE_SP
             views.setTextViewTextSize(R.id.widget_name, TypedValue.COMPLEX_UNIT_SP, nameTextSize)
-            views.setTextViewTextSize(R.id.widget_count_big, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
-            views.setTextViewTextSize(R.id.widget_count_small, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
-            views.setTextViewTextSize(R.id.widget_count_todo, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
-            views.setTextViewTextSize(R.id.widget_count_sp_l, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
-            views.setTextViewTextSize(R.id.widget_count_sp_s, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
-            views.setTextViewTextSize(R.id.widget_last_refresh, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
+            for (id in intArrayOf(
+                R.id.widget_label_big, R.id.widget_count_big,
+                R.id.widget_label_small, R.id.widget_count_small,
+                R.id.widget_label_todo, R.id.widget_count_todo,
+                R.id.widget_label_sp_l, R.id.widget_count_sp_l,
+                R.id.widget_label_sp_s, R.id.widget_count_sp_s,
+                R.id.widget_last_refresh
+            )) {
+                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
+            }
 
             val customSpacing = WidgetPrefs.getLineSpacing(context, appWidgetId)
             val spacingBig = dpToPx(context, customSpacing ?: DEFAULT_SPACING_BIG_DP)
@@ -66,11 +70,11 @@ class ImageCountWidgetProvider : AppWidgetProvider() {
             val spacingSpL = dpToPx(context, customSpacing ?: DEFAULT_SPACING_SP_L_DP)
             val spacingSpS = dpToPx(context, customSpacing ?: DEFAULT_SPACING_SP_S_DP)
             val spacingLastRefresh = dpToPx(context, customSpacing ?: DEFAULT_SPACING_LAST_REFRESH_DP)
-            views.setViewPadding(R.id.widget_count_big, 0, spacingBig, 0, 0)
-            views.setViewPadding(R.id.widget_count_small, 0, spacingSmall, 0, 0)
-            views.setViewPadding(R.id.widget_count_todo, 0, spacingTodo, 0, 0)
-            views.setViewPadding(R.id.widget_count_sp_l, 0, spacingSpL, 0, 0)
-            views.setViewPadding(R.id.widget_count_sp_s, 0, spacingSpS, 0, 0)
+            views.setViewPadding(R.id.widget_row_big, 0, spacingBig, 0, 0)
+            views.setViewPadding(R.id.widget_row_small, 0, spacingSmall, 0, 0)
+            views.setViewPadding(R.id.widget_row_todo, 0, spacingTodo, 0, 0)
+            views.setViewPadding(R.id.widget_row_sp_l, 0, spacingSpL, 0, 0)
+            views.setViewPadding(R.id.widget_row_sp_s, 0, spacingSpS, 0, 0)
             views.setViewPadding(R.id.widget_last_refresh, 0, spacingLastRefresh, 0, 0)
         }
 
@@ -116,26 +120,32 @@ class ImageCountWidgetProvider : AppWidgetProvider() {
             spL: String,
             spS: String
         ) {
+            // 名称(蓝色)和数值(红色)是两个独立的 TextView,分别设置
             views.setTextViewText(
-                R.id.widget_count_big,
-                context.getString(R.string.widget_row_format, context.getString(R.string.row_label_big), big)
+                R.id.widget_label_big,
+                context.getString(R.string.row_label_big) + ":"
             )
+            views.setTextViewText(R.id.widget_count_big, big)
             views.setTextViewText(
-                R.id.widget_count_small,
-                context.getString(R.string.widget_row_format, context.getString(R.string.row_label_small), small)
+                R.id.widget_label_small,
+                context.getString(R.string.row_label_small) + ":"
             )
+            views.setTextViewText(R.id.widget_count_small, small)
             views.setTextViewText(
-                R.id.widget_count_todo,
-                context.getString(R.string.widget_row_format, context.getString(R.string.row_label_todo), todo)
+                R.id.widget_label_todo,
+                context.getString(R.string.row_label_todo) + ":"
             )
+            views.setTextViewText(R.id.widget_count_todo, todo)
             views.setTextViewText(
-                R.id.widget_count_sp_l,
-                context.getString(R.string.widget_row_format, context.getString(R.string.row_label_sp_l), spL)
+                R.id.widget_label_sp_l,
+                context.getString(R.string.row_label_sp_l) + ":"
             )
+            views.setTextViewText(R.id.widget_count_sp_l, spL)
             views.setTextViewText(
-                R.id.widget_count_sp_s,
-                context.getString(R.string.widget_row_format, context.getString(R.string.row_label_sp_s), spS)
+                R.id.widget_label_sp_s,
+                context.getString(R.string.row_label_sp_s) + ":"
             )
+            views.setTextViewText(R.id.widget_count_sp_s, spS)
         }
 
         /**

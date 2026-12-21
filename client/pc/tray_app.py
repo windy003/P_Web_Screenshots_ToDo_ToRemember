@@ -2,8 +2,10 @@
 Win11 桌面仪表盘客户端。
 
 - 启动后在桌面上显示一个无边框、可拖动的白底紧凑小部件(样式照搬安卓桌面小部件):
-  顶部橙色标题(例如"融富府"),下面按「大 / 小 / 待」显示三行图片数量;名称形如
-  "融富府-大 / 融富府-小 / 融富府-待" 的文件夹会自动合并成同一个标题下的三行。
+  顶部橙色标题(例如"融富府"),下面左列显示「大 / 小 / 待」,右列显示「精大 / 精小」;
+  名称形如 "融富府-大 / 融富府-小 / 融富府-待 / 融富府-精大 / 融富府-精小" 的文件夹
+  会自动合并到同一个标题下。已有"大/小"但没有"精大/精小"配置时,启动时会自动补齐
+  精大(Special_Picked_L)/精小(Special_Picked_S)这两个文件夹。
   小部件位置会记住,下次启动自动恢复。
 - 仪表盘像桌面小部件一样工作:始终压在所有普通应用窗口的最底层(其它应用窗口盖在它上面,
   点击它也不会跳到其它窗口上面),按 Win+D 显示桌面时会自动恢复显示,而且不修改系统桌面
@@ -386,29 +388,36 @@ def get_desktop_icons_host_window():
 
 
 # 桌面小部件样式(和 Client\Android 的安卓桌面小部件保持一致):
-# 白底、紧凑排版,顶部橙色标题,下面「大 / 小 / 待」三行数量。
+# 白底、紧凑排版,顶部橙色标题,下面左列「大 / 小 / 待」,右列「精大 / 精小」。
 WIDGET_BG = "#FFFFFF"
 WIDGET_BORDER = "#D6D6D6"
 WIDGET_TITLE_COLOR = "#F57C00"
 WIDGET_ROW_BLUE = "#1A73E8"
 WIDGET_ROW_GREEN = "#2E7D32"
+WIDGET_ROW_TEAL = "#00897B"
+WIDGET_ROW_RED = "#E53935"
 WIDGET_TIMER_COLOR = "#E53935"
 WIDGET_MUTED_COLOR = "#8A8A8A"
 WIDGET_FONT = "Microsoft YaHei UI"
 WIDGET_FONT_SCALE_STEP = 0.1
 WIDGET_FONT_SCALE_MIN = 0.6
 WIDGET_FONT_SCALE_MAX = 3.0
-WIDGET_ROW_LABELS = ("大", "小", "待")
+WIDGET_ROW_LABELS = ("大", "小", "待", "精大", "精小")
+WIDGET_PICKED_ROW_LABELS = ("精大", "精小")
 WIDGET_ROW_ORDER = {label: idx for idx, label in enumerate(WIDGET_ROW_LABELS)}
+# 所有行的名称(大/小/待/精大/精小)都用蓝色、数值都用红色(在 render_dashboard 里分开着色);
+# 这里的颜色仅作为其它场景的兜底。
 WIDGET_ROW_COLORS = {
     "大": WIDGET_ROW_BLUE,
     "小": WIDGET_ROW_BLUE,
-    "待": WIDGET_ROW_GREEN,
+    "待": WIDGET_ROW_BLUE,
+    "精大": WIDGET_ROW_BLUE,
+    "精小": WIDGET_ROW_BLUE,
 }
 
 
 def split_folder_row_name(name):
-    """把 "融富府-大" 拆成 ("融富府", "大");不符合 标题-大/小/待 的返回 (原名, None)。"""
+    """把 "融富府-大" 拆成 ("融富府", "大");不符合 标题-大/小/待/精大/精小 的返回 (原名, None)。"""
     text = str(name or "").strip()
     for sep in ("-", "_", " "):
         for label in WIDGET_ROW_LABELS:
@@ -416,6 +425,76 @@ def split_folder_row_name(name):
             if text.endswith(suffix) and text[: -len(suffix)].strip():
                 return text[: -len(suffix)].strip(), label
     return text, None
+
+
+def infer_row_label_from_url(url):
+    """没有按 "标题-大" 命名时,根据 API URL 里的文件夹 key 猜它属于哪一行。"""
+    url_lower = str(url or "").lower()
+    if "/todo" in url_lower:
+        return "待"
+    if "special_picked_l" in url_lower:
+        return "精大"
+    if "special_picked_s" in url_lower:
+        return "精小"
+    if "large" in url_lower:
+        return "大"
+    if "small" in url_lower:
+        return "小"
+    return None
+
+
+def url_server_base(url):
+    """取出 URL 的 协议://主机:端口,失败返回 None。"""
+    try:
+        parts = urlsplit(str(url).strip())
+        if parts.scheme and parts.netloc:
+            return f"{parts.scheme}://{parts.netloc}"
+    except Exception:
+        pass
+    return None
+
+
+def ensure_picked_folders(config):
+    """给已有"大/小"分组的配置自动补齐缺失的"精大/精小"文件夹(只在启动时调用一次)。
+
+    精大(Special_Picked_L)对应大,精小(Special_Picked_S)对应小;API 地址沿用同一服务器,
+    这样覆盖升级后不用手动去新建这两项就能直接在小部件右列看到数量。
+    返回 True 表示配置有改动,需要写回 config.json。
+    """
+    icons = config.get("icons")
+    if not isinstance(icons, list):
+        return False
+    groups = {}
+    for item in icons:
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name", "")
+        url = item.get("url", "")
+        title, label = split_folder_row_name(name)
+        if label is None:
+            label = infer_row_label_from_url(url)
+        if label is None:
+            continue
+        base = url_server_base(url)
+        if not base:
+            continue
+        groups.setdefault((title, base), {})[label] = item
+    changed = False
+    for (title, base), rows in groups.items():
+        for source_label, picked_label, folder_key in (
+            ("大", "精大", "Special_Picked_L"),
+            ("小", "精小", "Special_Picked_S"),
+        ):
+            if source_label in rows and picked_label not in rows:
+                new_item = {
+                    "id": str(uuid.uuid4()),
+                    "name": f"{title}-{picked_label}",
+                    "url": f"{base}/api/folders/{folder_key}/count",
+                }
+                icons.append(new_item)
+                rows[picked_label] = new_item
+                changed = True
+    return changed
 
 
 def make_icon_image(text, bg_color=ICON_BG_COLOR):
@@ -1040,30 +1119,25 @@ class TrayApp:
         self.dashboard.withdraw()
         self.controls.withdraw()
 
-    def _row_text(self, label, fi):
+    def _row_value(self, fi):
         if fi._last_ok is True:
-            value = fi._last_text
-        elif fi._last_ok is False:
-            value = "!"
-        else:
-            value = "…"
-        return f"{label}: {value}"
+            return fi._last_text
+        if fi._last_ok is False:
+            return "!"
+        return "…"
+
+    def _row_text(self, label, fi):
+        return f"{label}: {self._row_value(fi)}"
 
     def _build_widget_groups(self):
-        """把 "融富府-大 / 融富府-小 / 融富府-待" 这类文件夹合成一个小部件:
-        标题 "融富府",下面按 大/小/待 顺序显示三行数量。"""
+        """把 "融富府-大 / 融富府-小 / 融富府-待 / 融富府-精大 / 融富府-精小" 这类文件夹
+        合成一个小部件:标题 "融富府",左列按 大/小/待 显示,右列按 精大/精小 显示。"""
         groups = {}
         order = []
         for fi in self.folder_icons:
             title, label = split_folder_row_name(fi.name)
             if label is None:
-                url_lower = (fi.url or "").lower()
-                if "/todo" in url_lower:
-                    label = "待"
-                elif "large" in url_lower:
-                    label = "大"
-                elif "small" in url_lower:
-                    label = "小"
+                label = infer_row_label_from_url(fi.url)
             if label is None:
                 key = ("single", fi.config_id)
                 row_label = fi.name or title
@@ -1146,21 +1220,60 @@ class TrayApp:
             title_lbl.pack(fill="x")
             self._bind_widget_interaction(title_lbl, self._show_widget_menu)
 
-            for label, fi in group["rows"]:
-                color = WIDGET_ROW_COLORS.get(label, WIDGET_ROW_BLUE)
-                row_lbl = tk.Label(
-                    section,
-                    text=self._row_text(label, fi),
-                    bg=WIDGET_BG,
-                    fg=color,
-                    font=(WIDGET_FONT, row_size, "bold"),
-                    anchor="center",
+            # 左列:大/小/待(以及不属于精大/精小的自定义行);右列:精大/精小
+            left_rows = [
+                (label, fi) for label, fi in group["rows"]
+                if label not in WIDGET_PICKED_ROW_LABELS
+            ]
+            right_rows = [
+                (label, fi) for label, fi in group["rows"]
+                if label in WIDGET_PICKED_ROW_LABELS
+            ]
+            rows_frame = tk.Frame(section, bg=WIDGET_BG)
+            rows_frame.pack(fill="x")
+            self._bind_widget_interaction(rows_frame, self._show_widget_menu)
+
+            def build_column(rows, align_start=False):
+                column = tk.Frame(rows_frame, bg=WIDGET_BG)
+                self._bind_widget_interaction(column, self._show_widget_menu)
+                for label, fi in rows:
+                    # 每行拆成两个 Label:"大:"/"小:"/"待:"/"精大:"/"精小:" 用蓝色,
+                    # 后面的数值用红色;自定义单文件夹行同样按这个样式显示。
+                    row_lbl = tk.Frame(column, bg=WIDGET_BG)
+                    name_lbl = tk.Label(
+                        row_lbl,
+                        text=f"{label}:",
+                        bg=WIDGET_BG,
+                        fg=WIDGET_ROW_BLUE,
+                        font=(WIDGET_FONT, row_size, "bold"),
+                    )
+                    name_lbl.pack(side="left")
+                    value_lbl = tk.Label(
+                        row_lbl,
+                        text=self._row_value(fi),
+                        bg=WIDGET_BG,
+                        fg=WIDGET_ROW_RED,
+                        font=(WIDGET_FONT, row_size, "bold"),
+                    )
+                    value_lbl.pack(side="left", padx=(2, 0))
+                    for part in (row_lbl, name_lbl, value_lbl):
+                        self._bind_widget_interaction(
+                            part, lambda e, f=fi: self._show_card_menu(e, f)
+                        )
+                    row_lbl.pack(anchor="w" if align_start else "center")
+                return column
+
+            rows_frame.grid_columnconfigure(0, weight=1)
+            if right_rows:
+                rows_frame.grid_columnconfigure(1, weight=1)
+                if left_rows:
+                    build_column(left_rows).grid(row=0, column=0, sticky="n")
+                # 右列两行左对齐,这样"精大:"和"精小:"开头的"精"字上下对齐
+                build_column(right_rows, align_start=True).grid(
+                    row=0, column=1, sticky="n", padx=(4, 0)
                 )
-                row_lbl.pack(fill="x")
-                # 左键按住任意位置都可以拖动/拖边缘缩放,不打开网页
-                self._bind_widget_interaction(
-                    row_lbl, lambda e, f=fi: self._show_card_menu(e, f)
-                )
+            elif left_rows:
+                build_column(left_rows).grid(row=0, column=0, sticky="n")
             folders = [fi for _label, fi in group["rows"]]
             chrono_lbl = tk.Label(
                 section,
@@ -1612,7 +1725,7 @@ class TrayApp:
 
     def run(self):
         debug_log(f"=== tray_app 启动,配置里有 {len(self.config['icons'])} 个文件夹 ===")
-        needs_save = False
+        needs_save = ensure_picked_folders(self.config)
         for i, item in enumerate(self.config["icons"]):
             if "id" not in item:
                 item["id"] = str(uuid.uuid4())
