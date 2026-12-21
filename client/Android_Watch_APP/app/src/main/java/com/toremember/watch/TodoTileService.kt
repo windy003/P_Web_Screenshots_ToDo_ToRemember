@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * 手表上的"小组件"(Wear OS Tile):显示大/小/待三个数量,下方一个"刷新"按钮。
+ * 手表上的"小组件"(Wear OS Tile):左列显示大/小/待,右列显示精大/精小,下方一个"刷新"按钮。
  *
  * 重要:onTileRequest 必须尽快返回,否则系统会等不及、显示一片空白/全黑。
  * 所以这里**不在绘制时等待网络**:直接用本地缓存画出来,再后台异步拉数据,
@@ -81,7 +81,8 @@ class TodoTileService : TileService() {
                     )
                     if (fresh != null) {
                         WatchPrefs.saveCounts(
-                            appContext, fresh.big, fresh.small, fresh.todo
+                            appContext, fresh.big, fresh.small, fresh.todo,
+                            fresh.spL, fresh.spS
                         )
                         requestUpdate(appContext)
                     } else {
@@ -200,27 +201,27 @@ class TodoTileService : TileService() {
     ): LayoutElementBuilders.LayoutElement {
         val unknown = context.getString(R.string.count_unknown)
 
+        // 左列:大/小/待;右列:精大/精小
+        val leftColumn = LayoutElementBuilders.Column.Builder()
+            .setWidth(DimensionBuilders.weight(1f))
+            .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+            .addContent(countRow(context.getString(R.string.label_big), cached?.big?.toString() ?: unknown))
+            .addContent(countRow(context.getString(R.string.label_small), cached?.small?.toString() ?: unknown))
+            .addContent(countRow(context.getString(R.string.label_todo), cached?.todo?.toString() ?: unknown))
+            .build()
+
+        val rightColumn = LayoutElementBuilders.Column.Builder()
+            .setWidth(DimensionBuilders.weight(1f))
+            .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+            .addContent(countRow(context.getString(R.string.label_sp_l), cached?.spL?.toString() ?: unknown))
+            .addContent(countRow(context.getString(R.string.label_sp_s), cached?.spS?.toString() ?: unknown))
+            .build()
+
         val countsRow = LayoutElementBuilders.Row.Builder()
             .setWidth(DimensionBuilders.expand())
             .setVerticalAlignment(VERTICAL_ALIGN_CENTER)
-            .addContent(
-                countColumn(
-                    context.getString(R.string.label_big),
-                    cached?.big?.toString() ?: unknown,
-                )
-            )
-            .addContent(
-                countColumn(
-                    context.getString(R.string.label_small),
-                    cached?.small?.toString() ?: unknown,
-                )
-            )
-            .addContent(
-                countColumn(
-                    context.getString(R.string.label_todo),
-                    cached?.todo?.toString() ?: unknown,
-                )
-            )
+            .addContent(leftColumn)
+            .addContent(rightColumn)
             .build()
 
         val refreshButton = LayoutElementBuilders.Box.Builder()
@@ -297,15 +298,17 @@ class TodoTileService : TileService() {
             .build()
     }
 
-    private fun countColumn(
+    private fun countRow(
         label: String,
         value: String,
     ): LayoutElementBuilders.LayoutElement {
-        return LayoutElementBuilders.Column.Builder()
-            .setWidth(DimensionBuilders.weight(1f))
-            .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
+        return LayoutElementBuilders.Row.Builder()
+            .setWidth(DimensionBuilders.wrap())
+            .setHeight(DimensionBuilders.wrap())
+            .setVerticalAlignment(VERTICAL_ALIGN_CENTER)
             .addContent(text(label, 12f, COLOR_TEXT_SECONDARY))
-            .addContent(text(value, 26f, COLOR_TEXT, bold = true))
+            .addContent(hSpacer(4f))
+            .addContent(text(value, 18f, COLOR_TEXT, bold = true))
             .build()
     }
 

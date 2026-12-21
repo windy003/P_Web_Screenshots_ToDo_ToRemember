@@ -1,10 +1,12 @@
 <resources>
     <string name="app_name">截图待办</string>
-    <string name="tile_name">大/小/待 计数</string>
+    <string name="tile_name">大/小/待/精 计数</string>
 
     <string name="label_big">大</string>
     <string name="label_small">小</string>
     <string name="label_todo">待</string>
+    <string name="label_sp_l">精大</string>
+    <string name="label_sp_s">精小</string>
 
     <string name="count_unknown">–</string>
     <string name="refresh">刷新</string>

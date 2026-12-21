@@ -34,7 +34,7 @@
             android:exported="false"
             android:label="@string/settings_title" />
 
-        <!-- 手表上的"小组件"(Tile):显示大/小/待数量,带刷新按钮 -->
+        <!-- 手表上的"小组件"(Tile):左列大/小/待,右列精大/精小,带刷新按钮 -->
         <service
             android:name=".TodoTileService"
             android:exported="true"

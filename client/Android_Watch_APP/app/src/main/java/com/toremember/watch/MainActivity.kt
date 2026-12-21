@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import java.util.Date
 
 /**
- * 手表上的主界面:显示大/小/待数量,点"刷新"重新请求服务器。
+ * 手表上的主界面:左列显示大/小/待数量,右列显示精大/精小数量,点"刷新"重新请求服务器。
  * 打开界面时会自动刷新一次,从设置页返回时也会再刷新。
  */
 class MainActivity : Activity() {
@@ -24,6 +24,8 @@ class MainActivity : Activity() {
     private lateinit var countBig: TextView
     private lateinit var countSmall: TextView
     private lateinit var countTodo: TextView
+    private lateinit var countSpL: TextView
+    private lateinit var countSpS: TextView
     private lateinit var statusText: TextView
     private lateinit var refreshButton: Button
 
@@ -36,6 +38,8 @@ class MainActivity : Activity() {
         countBig = findViewById(R.id.count_big)
         countSmall = findViewById(R.id.count_small)
         countTodo = findViewById(R.id.count_todo)
+        countSpL = findViewById(R.id.count_sp_l)
+        countSpS = findViewById(R.id.count_sp_s)
         statusText = findViewById(R.id.status_text)
         refreshButton = findViewById(R.id.btn_refresh)
 
@@ -72,7 +76,8 @@ class MainActivity : Activity() {
             if (result != null) {
                 val now = System.currentTimeMillis()
                 val cached = WatchPrefs.saveCounts(
-                    this@MainActivity, result.big, result.small, result.todo, now
+                    this@MainActivity, result.big, result.small, result.todo,
+                    result.spL, result.spS, now
                 )
                 // 小部件上的"距刷新"计时从这里归零
                 WatchPrefs.markRefreshed(this@MainActivity, now)
@@ -89,6 +94,8 @@ class MainActivity : Activity() {
         countBig.text = cached?.big?.toString() ?: unknown
         countSmall.text = cached?.small?.toString() ?: unknown
         countTodo.text = cached?.todo?.toString() ?: unknown
+        countSpL.text = cached?.spL?.toString() ?: unknown
+        countSpS.text = cached?.spS?.toString() ?: unknown
 
         statusText.text = when {
             // refresh() 已经把状态文字设成"刷新中…",这里不要覆盖
