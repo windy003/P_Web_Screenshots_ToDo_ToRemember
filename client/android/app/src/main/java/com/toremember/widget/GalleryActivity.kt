@@ -31,7 +31,7 @@ class GalleryActivity : AppCompatActivity() {
 
     private lateinit var insetsController: WindowInsetsControllerCompat
 
-    /** 进入页面时的网格浏览地址,从"精"文件夹的全屏页按返回时回到这里。 */
+    /** 进入页面时的网格浏览地址,任意文件夹的全屏页按返回时回到这里。 */
     private var browseUrl: String? = null
 
     /** 回到网格页后需要清一次 WebView 历史,否则再按返回又会回到刚才的全屏页。 */
@@ -123,17 +123,17 @@ class GalleryActivity : AppCompatActivity() {
         }
     }
 
-    /** 当前全屏页是不是属于两个"精"文件夹(Special_Picked_L / Special_Picked_S)。 */
-    private fun isSpecialPickedFullscreen(url: String?): Boolean {
+    /** 当前是否处于单张图片的全屏查看页(所有文件夹都一样,URL 里带 "/view/")。 */
+    private fun isFullscreenView(url: String?): Boolean {
         if (url == null) return false
-        return url.contains("/view/Special_Picked_L/") || url.contains("/view/Special_Picked_S/")
+        return url.contains(FULLSCREEN_PATH_MARKER)
     }
 
     override fun onBackPressed() {
         val webView = findViewById<WebView>(R.id.gallery_web_view)
-        // 精文件夹是全屏无尽循环浏览的:不管之前滑过多少张,返回手势都直接退出
-        // 全屏浏览回到网格页,而不是一张张往回退历史记录。
-        if (isSpecialPickedFullscreen(webView.url)) {
+        // 所有文件夹(包括"精")的全屏看图:不管之前滑过多少张,返回手势都直接
+        // 退出全屏浏览回到网格页,而不是一张张往回退历史记录。
+        if (isFullscreenView(webView.url)) {
             val browse = browseUrl
             if (!browse.isNullOrBlank()) {
                 clearHistoryAfterLoad = true
