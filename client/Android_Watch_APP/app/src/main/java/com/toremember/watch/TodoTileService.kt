@@ -52,6 +52,9 @@ class TodoTileService : TileService() {
         private const val COLOR_TEXT = 0xFFFFFFFF.toInt()
         private const val COLOR_TEXT_SECONDARY = 0xB3FFFFFF.toInt()
         private const val COLOR_ACCENT = 0xFF3D7EBF.toInt()
+        // 与手机/PC 小部件一致:名称蓝色,数值红色
+        private const val COLOR_ROW_LABEL = 0xFF1A73E8.toInt()
+        private const val COLOR_ROW_VALUE = 0xFFE53935.toInt()
 
         private val executor = Executors.newSingleThreadExecutor()
         private val refreshing = AtomicBoolean(false)
@@ -210,11 +213,17 @@ class TodoTileService : TileService() {
             .addContent(countRow(context.getString(R.string.label_todo), cached?.todo?.toString() ?: unknown))
             .build()
 
+        // 右列两行左对齐(外层居中、内层靠左),让"精大:"和"精小:"开头的"精"字上下对齐
+        val rightRows = LayoutElementBuilders.Column.Builder()
+            .setWidth(DimensionBuilders.wrap())
+            .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_START)
+            .addContent(countRow(context.getString(R.string.label_sp_l), cached?.spL?.toString() ?: unknown))
+            .addContent(countRow(context.getString(R.string.label_sp_s), cached?.spS?.toString() ?: unknown))
+            .build()
         val rightColumn = LayoutElementBuilders.Column.Builder()
             .setWidth(DimensionBuilders.weight(1f))
             .setHorizontalAlignment(HORIZONTAL_ALIGN_CENTER)
-            .addContent(countRow(context.getString(R.string.label_sp_l), cached?.spL?.toString() ?: unknown))
-            .addContent(countRow(context.getString(R.string.label_sp_s), cached?.spS?.toString() ?: unknown))
+            .addContent(rightRows)
             .build()
 
         val countsRow = LayoutElementBuilders.Row.Builder()
@@ -306,9 +315,9 @@ class TodoTileService : TileService() {
             .setWidth(DimensionBuilders.wrap())
             .setHeight(DimensionBuilders.wrap())
             .setVerticalAlignment(VERTICAL_ALIGN_CENTER)
-            .addContent(text(label, 12f, COLOR_TEXT_SECONDARY))
-            .addContent(hSpacer(4f))
-            .addContent(text(value, 18f, COLOR_TEXT, bold = true))
+            .addContent(text("$label:", 12f, COLOR_ROW_LABEL, bold = true))
+            .addContent(hSpacer(2f))
+            .addContent(text(value, 18f, COLOR_ROW_VALUE, bold = true))
             .build()
     }
 
