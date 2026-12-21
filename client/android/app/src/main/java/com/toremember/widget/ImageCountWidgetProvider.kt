@@ -66,7 +66,11 @@ class ImageCountWidgetProvider : AppWidgetProvider() {
             views.setViewPadding(R.id.widget_last_refresh, 0, spacingLastRefresh, 0, 0)
         }
 
-        private fun startRefreshService(context: Context) {
+        /**
+         * 重装/更新 App 后,旧进程被杀、前台刷新服务并不会自己回来(除非系统恰好再发一次
+         * APPWIDGET_UPDATE),所以 App 启动和收到 MY_PACKAGE_REPLACED 时要主动把它拉起来。
+         */
+        fun startRefreshService(context: Context) {
             ContextCompat.startForegroundService(context, Intent(context, WidgetRefreshService::class.java))
         }
 

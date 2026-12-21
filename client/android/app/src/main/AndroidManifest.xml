@@ -49,6 +49,15 @@
                 android:resource="@xml/image_count_widget_info" />
         </receiver>
 
+        <!-- 覆盖安装后自动恢复刷新,已有小部件无需删除重建 -->
+        <receiver
+            android:name=".PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <service
             android:name=".WidgetRefreshService"
             android:exported="false"
