@@ -27,7 +27,6 @@ class ImageCountWidgetProvider : AppWidgetProvider() {
 
         // 布局文件里原本写死的默认字号/行间距,用户没有在设置界面自定义时,继续用这一套,
         // 保证没配置过新参数的老小部件外观不变。
-        private const val DEFAULT_NAME_TEXT_SIZE_SP = 12f
         private const val DEFAULT_ROW_TEXT_SIZE_SP = 10f
         private const val DEFAULT_SPACING_BIG_DP = 4f
         private const val DEFAULT_SPACING_SMALL_DP = 2f
@@ -40,28 +39,26 @@ class ImageCountWidgetProvider : AppWidgetProvider() {
             TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, context.resources.displayMetrics).toInt()
 
         /**
-         * 字号:用户设置了自定义值就统一应用到所有文字行(标题/三行数量/刷新计时器);
-         * 没设置就维持布局里原来的大小(标题 12sp,其余 10sp)。
+         * 字号:不再单独改每个 TextView 的字号(那样文字会重新排版,内容尺寸变化时容易被
+         * 小部件边界偏向一侧裁掉)。改成按"自定义字号 / 默认行字号"算出缩放比例,对整个内容
+         * 容器 widget_content 做 setScaleX/setScaleY —— View 默认的缩放轴心就是自身中心,
+         * 也就是小部件中心点,于是字体变大时内容从中心向外等比放大,变小时向中心收缩,始终
+         * 以中心点为中心。没设置自定义字号时比例为 1,维持布局默认外观(标题 12sp,其余 10sp)。
          *
-         * 行间距:同理,用户设置了就统一用这个值(单位 dp)当作每一行顶部的间距;
+         * 行间距:用户设置了就统一用这个值(单位 dp)当作每一行顶部的间距;
          * 没设置就沿用原来几行各自不同的默认间距(4/2/2/5dp),靠 paddingTop 实现,
          * 而不是布局里的 layout_marginTop,这样才能在两个方向(变大/变小)上都可调。
+         * 行间距也位于缩放容器内,所以会跟着字体一起等比缩放。
          */
         private fun applyTextSizeAndSpacing(context: Context, views: RemoteViews, appWidgetId: Int) {
             val customTextSize = WidgetPrefs.getTextSize(context, appWidgetId)
-            val nameTextSize = customTextSize ?: DEFAULT_NAME_TEXT_SIZE_SP
-            val rowTextSize = customTextSize ?: DEFAULT_ROW_TEXT_SIZE_SP
-            views.setTextViewTextSize(R.id.widget_name, TypedValue.COMPLEX_UNIT_SP, nameTextSize)
-            for (id in intArrayOf(
-                R.id.widget_label_big, R.id.widget_count_big,
-                R.id.widget_label_small, R.id.widget_count_small,
-                R.id.widget_label_todo, R.id.widget_count_todo,
-                R.id.widget_label_sp_l, R.id.widget_count_sp_l,
-                R.id.widget_label_sp_s, R.id.widget_count_sp_s,
-                R.id.widget_last_refresh
-            )) {
-                views.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_SP, rowTextSize)
+            val scale = if (customTextSize != null) {
+                customTextSize / DEFAULT_ROW_TEXT_SIZE_SP
+            } else {
+                1f
             }
+            views.setFloat(R.id.widget_content, "setScaleX", scale)
+            views.setFloat(R.id.widget_content, "setScaleY", scale)
 
             val customSpacing = WidgetPrefs.getLineSpacing(context, appWidgetId)
             val spacingBig = dpToPx(context, customSpacing ?: DEFAULT_SPACING_BIG_DP)
