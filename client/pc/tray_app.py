@@ -2,7 +2,7 @@
 Win11 桌面仪表盘客户端。
 
 - 启动后在桌面上显示一个无边框、可拖动的白底紧凑小部件(样式照搬安卓桌面小部件):
-  顶部橙色标题(例如"融富府"),下面左列显示「大 / 小 / 待」,右列显示「精大 / 精小」;
+  顶部橙色标题(例如"融富府"),下面显示「大 / 小 / 待 / 精大 / 精小」;
   名称形如 "融富府-大 / 融富府-小 / 融富府-待 / 融富府-精大 / 融富府-精小" 的文件夹
   会自动合并到同一个标题下。已有"大/小"但没有"精大/精小"配置时,启动时会自动补齐
   精大(Special_Picked_L)/精小(Special_Picked_S)这两个文件夹。
@@ -388,7 +388,7 @@ def get_desktop_icons_host_window():
 
 
 # 桌面小部件样式(和 Client\Android 的安卓桌面小部件保持一致):
-# 白底、紧凑排版,顶部橙色标题,下面左列「大 / 小 / 待」,右列「精大 / 精小」。
+# 白底、紧凑排版,顶部橙色标题,下面「大 / 小 / 待 / 精大 / 精小」排成一列。
 WIDGET_BG = "#FFFFFF"
 WIDGET_BORDER = "#D6D6D6"
 WIDGET_TITLE_COLOR = "#F57C00"
@@ -403,7 +403,6 @@ WIDGET_FONT_SCALE_STEP = 0.1
 WIDGET_FONT_SCALE_MIN = 0.6
 WIDGET_FONT_SCALE_MAX = 3.0
 WIDGET_ROW_LABELS = ("大", "小", "待", "精大", "精小")
-WIDGET_PICKED_ROW_LABELS = ("精大", "精小")
 WIDGET_ROW_ORDER = {label: idx for idx, label in enumerate(WIDGET_ROW_LABELS)}
 # 所有行的名称(大/小/待/精大/精小)都用蓝色、数值都用红色(在 render_dashboard 里分开着色);
 # 这里的颜色仅作为其它场景的兜底。
@@ -458,7 +457,7 @@ def ensure_picked_folders(config):
     """给已有"大/小"分组的配置自动补齐缺失的"精大/精小"文件夹(只在启动时调用一次)。
 
     精大(Special_Picked_L)对应大,精小(Special_Picked_S)对应小;API 地址沿用同一服务器,
-    这样覆盖升级后不用手动去新建这两项就能直接在小部件右列看到数量。
+    这样覆盖升级后不用手动去新建这两项就能直接在小部件里看到数量。
     返回 True 表示配置有改动,需要写回 config.json。
     """
     icons = config.get("icons")
@@ -1179,7 +1178,7 @@ class TrayApp:
 
     def _build_widget_groups(self):
         """把 "融富府-大 / 融富府-小 / 融富府-待 / 融富府-精大 / 融富府-精小" 这类文件夹
-        合成一个小部件:标题 "融富府",左列按 大/小/待 显示,右列按 精大/精小 显示。"""
+        合成一个小部件:标题 "融富府",下面按 大/小/待/精大/精小 排成一列显示。"""
         groups = {}
         order = []
         for fi in self.folder_icons:
@@ -1268,60 +1267,40 @@ class TrayApp:
             title_lbl.pack(fill="x")
             self._bind_widget_interaction(title_lbl, self._show_widget_menu)
 
-            # 左列:大/小/待(以及不属于精大/精小的自定义行);右列:精大/精小
-            left_rows = [
-                (label, fi) for label, fi in group["rows"]
-                if label not in WIDGET_PICKED_ROW_LABELS
-            ]
-            right_rows = [
-                (label, fi) for label, fi in group["rows"]
-                if label in WIDGET_PICKED_ROW_LABELS
-            ]
+            # 大/小/待/精大/精小(以及自定义行)全部排成一列,整列居中;
+            # 列内左对齐,这样"精大:"和"精小:"开头的"精"字上下对齐。
             rows_frame = tk.Frame(section, bg=WIDGET_BG)
             rows_frame.pack(fill="x")
             self._bind_widget_interaction(rows_frame, self._show_widget_menu)
 
-            def build_column(rows, align_start=False):
-                column = tk.Frame(rows_frame, bg=WIDGET_BG)
-                self._bind_widget_interaction(column, self._show_widget_menu)
-                for label, fi in rows:
-                    # 每行拆成两个 Label:"大:"/"小:"/"待:"/"精大:"/"精小:" 用蓝色,
-                    # 后面的数值用红色;自定义单文件夹行同样按这个样式显示。
-                    row_lbl = tk.Frame(column, bg=WIDGET_BG)
-                    name_lbl = tk.Label(
-                        row_lbl,
-                        text=f"{label}:",
-                        bg=WIDGET_BG,
-                        fg=WIDGET_ROW_BLUE,
-                        font=(WIDGET_FONT, row_size, "bold"),
-                    )
-                    name_lbl.pack(side="left")
-                    value_lbl = tk.Label(
-                        row_lbl,
-                        text=self._row_value(fi),
-                        bg=WIDGET_BG,
-                        fg=WIDGET_ROW_RED,
-                        font=(WIDGET_FONT, row_size, "bold"),
-                    )
-                    value_lbl.pack(side="left", padx=(2, 0))
-                    for part in (row_lbl, name_lbl, value_lbl):
-                        self._bind_widget_interaction(
-                            part, lambda e, f=fi: self._show_card_menu(e, f)
-                        )
-                    row_lbl.pack(anchor="w" if align_start else "center")
-                return column
-
-            rows_frame.grid_columnconfigure(0, weight=1)
-            if right_rows:
-                rows_frame.grid_columnconfigure(1, weight=1)
-                if left_rows:
-                    build_column(left_rows).grid(row=0, column=0, sticky="n")
-                # 右列两行左对齐,这样"精大:"和"精小:"开头的"精"字上下对齐
-                build_column(right_rows, align_start=True).grid(
-                    row=0, column=1, sticky="n", padx=(4, 0)
+            column = tk.Frame(rows_frame, bg=WIDGET_BG)
+            self._bind_widget_interaction(column, self._show_widget_menu)
+            for label, fi in group["rows"]:
+                # 每行拆成两个 Label:"大:"/"小:"/"待:"/"精大:"/"精小:" 用蓝色,
+                # 后面的数值用红色;自定义单文件夹行同样按这个样式显示。
+                row_lbl = tk.Frame(column, bg=WIDGET_BG)
+                name_lbl = tk.Label(
+                    row_lbl,
+                    text=f"{label}:",
+                    bg=WIDGET_BG,
+                    fg=WIDGET_ROW_BLUE,
+                    font=(WIDGET_FONT, row_size, "bold"),
                 )
-            elif left_rows:
-                build_column(left_rows).grid(row=0, column=0, sticky="n")
+                name_lbl.pack(side="left")
+                value_lbl = tk.Label(
+                    row_lbl,
+                    text=self._row_value(fi),
+                    bg=WIDGET_BG,
+                    fg=WIDGET_ROW_RED,
+                    font=(WIDGET_FONT, row_size, "bold"),
+                )
+                value_lbl.pack(side="left", padx=(2, 0))
+                for part in (row_lbl, name_lbl, value_lbl):
+                    self._bind_widget_interaction(
+                        part, lambda e, f=fi: self._show_card_menu(e, f)
+                    )
+                row_lbl.pack(anchor="w")
+            column.pack(anchor="center")
             folders = [fi for _label, fi in group["rows"]]
             chrono_lbl = tk.Label(
                 section,
@@ -1352,26 +1331,135 @@ class TrayApp:
             pass
 
     def _show_widget_menu(self, event):
-        menu = tk.Menu(self.dashboard, tearoff=0)
-        menu.add_command(label="刷新(S)", command=self._on_refresh_all_clicked)
-        menu.add_command(label="重启(R)", command=self._on_restart_clicked)
-        menu.add_separator()
-        menu.add_command(label="隐藏到托盘(H)", command=self.hide_dashboard)
-        menu.add_command(label="退出(X)", command=self._on_quit_clicked)
-        try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+        self._show_context_menu(event, [
+            ("刷新(S)", "s", self._on_refresh_all_clicked),
+            ("重启(R)", "r", self._on_restart_clicked),
+            None,
+            ("隐藏到托盘(H)", "h", self.hide_dashboard),
+            ("退出(X)", "x", self._on_quit_clicked),
+        ])
 
     def _show_card_menu(self, event, fi):
-        menu = tk.Menu(self.dashboard, tearoff=0)
-        menu.add_command(label="刷新(S)", command=self._on_refresh_all_clicked)
-        menu.add_command(label="重启(R)", command=self._on_restart_clicked)
-        menu.add_command(label="退出(X)", command=self._on_quit_clicked)
+        self._show_context_menu(event, [
+            ("刷新(S)", "s", self._on_refresh_all_clicked),
+            ("重启(R)", "r", self._on_restart_clicked),
+            ("退出(X)", "x", self._on_quit_clicked),
+        ])
+
+    def _close_context_menu(self):
+        popup = getattr(self, "_context_menu", None)
+        self._context_menu = None
+        if popup is not None:
+            try:
+                self.root.unbind_all("<KeyPress>")
+            except Exception:
+                pass
+            try:
+                popup.grab_release()
+            except Exception:
+                pass
+            try:
+                popup.destroy()
+            except Exception:
+                pass
+
+    def _show_context_menu(self, event, items):
+        """自绘右键菜单:不用 tk_popup —— 小部件窗口带 WS_EX_NOACTIVATE,
+        系统原生/Tk 弹出菜单拿不到键盘焦点,所以之前的 (S)/(R)/(H)/(X) 快捷键按了没反应。
+        这里改成普通 Toplevel 并主动抢焦点,自己处理字母快捷键和 Esc/点外部关闭。"""
+        self._close_context_menu()
+        popup = tk.Toplevel(self.root)
+        self._context_menu = popup
+        popup.withdraw()
+        popup.overrideredirect(True)
+        popup.attributes("-topmost", True)
+        popup.configure(bg=WIDGET_BORDER)
+
+        menu_frame = tk.Frame(popup, bg="#F5F5F5")
+        menu_frame.pack(padx=1, pady=1)
+        entries = []  # (快捷键字母, 回调)
+        action_items = [item for item in items if item is not None]
+
+        def invoke(command):
+            self._close_context_menu()
+            command()
+
+        for item in items:
+            if item is None:
+                sep = tk.Frame(menu_frame, bg=WIDGET_BORDER, height=1)
+                sep.pack(fill="x", padx=4, pady=3)
+                continue
+            label, shortcut, command = item
+            entries.append((shortcut, command))
+            row = tk.Label(
+                menu_frame,
+                text=label,
+                bg="#F5F5F5",
+                fg="#222222",
+                anchor="w",
+                padx=14,
+                pady=4,
+                font=(WIDGET_FONT, 9),
+                cursor="hand2",
+            )
+            row.pack(fill="x")
+            row.bind("<Enter>", lambda e, w=row: w.configure(bg="#E5F3FF"))
+            row.bind("<Leave>", lambda e, w=row: w.configure(bg="#F5F5F5"))
+            row.bind("<Button-1>", lambda e, c=command: (invoke(c), "break")[1])
+
+        popup.update_idletasks()
+        w = popup.winfo_reqwidth()
+        h = popup.winfo_reqheight()
+        x, y = event.x_root, event.y_root
+        sw, sh = popup.winfo_screenwidth(), popup.winfo_screenheight()
+        x = max(0, min(x, max(0, sw - w)))
+        y = max(0, min(y, max(0, sh - h)))
+        popup.geometry(f"{w}x{h}+{x}+{y}")
+        popup.deiconify()
+        popup.lift()
+
+        def on_key(e):
+            keysym = e.keysym.lower()
+            if keysym == "escape":
+                self._close_context_menu()
+                return "break"
+            for shortcut, command in entries:
+                if keysym == shortcut:
+                    invoke(command)
+                    return "break"
+            return None
+
+        # 注意:不能把 callbacks 绑在 Menu 上,绑到 popup 本身并全局兜底,
+        # 保证焦点落在弹窗或它子控件时都能收到按键。
+        popup.bind("<KeyPress>", on_key)
+        self.root.bind_all("<KeyPress>", on_key)
+
+        def on_click_outside(e):
+            if not (x <= e.x_root < x + w and y <= e.y_root < y + h):
+                self._close_context_menu()
+
+        popup.bind("<ButtonPress>", on_click_outside)
+
+        def on_focus_out(e, p=popup):
+            if e.widget is p:
+                p.after(80, lambda: self._close_if_popup_unfocused(p))
+
+        popup.bind("<FocusOut>", on_focus_out)
+        popup.focus_force()
         try:
-            menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            menu.grab_release()
+            popup.grab_set()
+        except Exception:
+            pass
+
+    def _close_if_popup_unfocused(self, popup):
+        if getattr(self, "_context_menu", None) is not popup:
+            return
+        try:
+            focused = popup.focus_get()
+        except Exception:
+            focused = None
+        if focused is None:
+            self._close_context_menu()
 
     # ---- 新建 / 编辑对话框 ----
 
