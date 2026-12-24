@@ -13,7 +13,7 @@ import android.widget.Toast
 /**
  * 新建小部件或编辑已有小部件时弹出的配置界面:输入"名称",以及"大/小/待"三个分类
  * 各自的 API URL 和浏览地址,外加"精大/精小"(Special_Picked_L / Special_Picked_S)
- * 两个精文件夹的 API URL 和浏览地址。底部的单选按钮用于直接跳转到对应分类的浏览页面。
+ * 两个精文件夹的 API URL 和浏览地址。顶部的单选按钮用于直接跳转到对应分类的浏览页面。
  * 提交后保存到 SharedPreferences,并立即触发一次小部件刷新。
  */
 class WidgetConfigureActivity : Activity() {
@@ -155,7 +155,7 @@ class WidgetConfigureActivity : Activity() {
             openBrowse(editBrowseSpS.text.toString().trim(), getString(R.string.row_label_sp_s))
         }
 
-        // 底部浏览按钮上顺便显示各文件夹当前的图片数量(如 "大: 12"),
+        // 顶部浏览按钮上顺便显示各文件夹当前的图片数量(如 "大: 12"),
         // 数量统一从服务端的 /api/folders 一次拿全,拿不到就只显示分类名。
         refreshBrowseCounts(
             listOf(
@@ -166,7 +166,7 @@ class WidgetConfigureActivity : Activity() {
         )
     }
 
-    /** 底部五个浏览按钮 —— 对应的服务端文件夹 key —— 不带数量时的名称。 */
+    /** 顶部五个浏览按钮 —— 对应的服务端文件夹 key —— 不带数量时的名称。 */
     private val browseButtons = listOf(
         Triple(R.id.radio_browse_big, "Large_To_Remember", R.string.row_label_big),
         Triple(R.id.radio_browse_small, "Small_To_Remember", R.string.row_label_small),
