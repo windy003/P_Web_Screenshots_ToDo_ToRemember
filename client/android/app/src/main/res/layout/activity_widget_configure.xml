@@ -78,6 +78,14 @@
 
         </RadioGroup>
 
+        <!-- 浏览按钮下面的保存按钮,不用滚到最底下也能保存 -->
+        <Button
+            android:id="@+id/btn_save_top"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/btn_save" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

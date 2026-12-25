@@ -85,7 +85,7 @@ class WidgetConfigureActivity : Activity() {
 
         findViewById<Button>(R.id.btn_cancel).setOnClickListener { finish() }
 
-        findViewById<Button>(R.id.btn_add).setOnClickListener {
+        val saveConfig = android.view.View.OnClickListener saveClicked@{
             val name = editName.text.toString().trim()
             val urlBig = editUrlBig.text.toString().trim()
             val urlSmall = editUrlSmall.text.toString().trim()
@@ -101,7 +101,7 @@ class WidgetConfigureActivity : Activity() {
             val lineSpacingInput = editLineSpacing.text.toString().trim()
             if (name.isEmpty()) {
                 Toast.makeText(this, R.string.error_empty, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+                return@saveClicked
             }
             val textSize = textSizeInput.toFloatOrNull()
             val lineSpacing = lineSpacingInput.toFloatOrNull()
@@ -109,7 +109,7 @@ class WidgetConfigureActivity : Activity() {
                 (lineSpacingInput.isNotEmpty() && lineSpacing == null)
             ) {
                 Toast.makeText(this, R.string.error_invalid_number, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+                return@saveClicked
             }
 
             WidgetPrefs.save(
@@ -127,6 +127,8 @@ class WidgetConfigureActivity : Activity() {
             setResult(RESULT_OK, resultValue)
             finish()
         }
+        findViewById<Button>(R.id.btn_add).setOnClickListener(saveConfig)
+        findViewById<Button>(R.id.btn_save_top).setOnClickListener(saveConfig)
 
         val openBrowse = { browseUrl: String, title: String ->
             if (browseUrl.isBlank()) {
