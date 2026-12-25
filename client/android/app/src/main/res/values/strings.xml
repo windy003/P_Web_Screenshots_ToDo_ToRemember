@@ -3,6 +3,7 @@
     <string name="configure_title">新建小部件</string>
     <string name="edit_title">编辑小部件</string>
     <string name="btn_save">保存</string>
+    <string name="saved">已保存</string>
     <string name="label_name">名称</string>
     <string name="hint_name">例如:待办截图</string>
     <string name="label_url_big">大 的 URL</string>

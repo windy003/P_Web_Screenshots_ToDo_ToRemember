@@ -125,7 +125,15 @@ class WidgetConfigureActivity : Activity() {
 
             val resultValue = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             setResult(RESULT_OK, resultValue)
-            finish()
+
+            if (isEditing) {
+                // 编辑已有小部件时保存后不退出,留在当前界面,重新拉取各分类的图片数量。
+                Toast.makeText(this, R.string.saved, Toast.LENGTH_SHORT).show()
+                refreshBrowseCounts(currentUrls())
+            } else {
+                // 新建小部件必须 finish 并把 RESULT_OK 返回给桌面,系统才会把新小部件放到桌面上。
+                finish()
+            }
         }
         findViewById<Button>(R.id.btn_add).setOnClickListener(saveConfig)
         findViewById<Button>(R.id.btn_save_top).setOnClickListener(saveConfig)
@@ -159,14 +167,16 @@ class WidgetConfigureActivity : Activity() {
 
         // 顶部浏览按钮上顺便显示各文件夹当前的图片数量(如 "大: 12"),
         // 数量统一从服务端的 /api/folders 一次拿全,拿不到就只显示分类名。
-        refreshBrowseCounts(
-            listOf(
-                editBrowseBig, editBrowseSmall, editBrowseTodo,
-                editBrowseSpL, editBrowseSpS, editUrlBig, editUrlSmall, editUrlTodo,
-                editUrlSpL, editUrlSpS
-            ).map { it.text.toString().trim() }
-        )
+        refreshBrowseCounts(currentUrls())
     }
+
+    /** 当前输入框里的浏览地址和 API 地址,用来推断服务端地址并拉取各分类数量。 */
+    private fun currentUrls(): List<String> = listOf(
+        R.id.edit_browse_big, R.id.edit_browse_small, R.id.edit_browse_todo,
+        R.id.edit_browse_sp_l, R.id.edit_browse_sp_s, R.id.edit_url_big,
+        R.id.edit_url_small, R.id.edit_url_todo, R.id.edit_url_sp_l,
+        R.id.edit_url_sp_s
+    ).map { findViewById<EditText>(it).text.toString().trim() }
 
     /** 顶部五个浏览按钮 —— 对应的服务端文件夹 key —— 不带数量时的名称。 */
     private val browseButtons = listOf(
