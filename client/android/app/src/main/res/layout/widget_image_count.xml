@@ -29,9 +29,9 @@
             android:ellipsize="end"
             android:text="@string/app_name" />
 
-        <!-- 五个分类排成一列:大/小/待/精大/精小,整体仍是 1x1 小部件。
+        <!-- 三个分类排成一列:大/小/待,整体仍是 1x1 小部件。
              每行拆成"名称+数值"两个 TextView:名称蓝色,数值红色。
-             整块左对齐(这样"精大:"和"精小:"开头的"精"字上下对齐),再由外层居中。 -->
+             整块左对齐,再由外层居中。 -->
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -121,70 +121,6 @@
 
                 <TextView
                     android:id="@+id/widget_count_todo"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
-                    android:textColor="#E53935"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:text="@string/widget_loading" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/widget_row_sp_l"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/widget_label_sp_l"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="#1A73E8"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="@string/row_label_sp_l" />
-
-                <TextView
-                    android:id="@+id/widget_count_sp_l"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="2dp"
-                    android:textColor="#E53935"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:text="@string/widget_loading" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/widget_row_sp_s"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <TextView
-                    android:id="@+id/widget_label_sp_s"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textColor="#1A73E8"
-                    android:textSize="10sp"
-                    android:textStyle="bold"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:text="@string/row_label_sp_s" />
-
-                <TextView
-                    android:id="@+id/widget_count_sp_s"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="2dp"

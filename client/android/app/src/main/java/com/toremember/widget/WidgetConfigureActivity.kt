@@ -12,8 +12,7 @@ import android.widget.Toast
 
 /**
  * 新建小部件或编辑已有小部件时弹出的配置界面:输入"名称",以及"大/小/待"三个分类
- * 各自的 API URL 和浏览地址,外加"精大/精小"(Special_Picked_L / Special_Picked_S)
- * 两个精文件夹的 API URL 和浏览地址。顶部的单选按钮用于直接跳转到对应分类的浏览页面。
+ * 各自的 API URL 和浏览地址。顶部的单选按钮用于直接跳转到对应分类的浏览页面。
  * 提交后保存到 SharedPreferences,并立即触发一次小部件刷新。
  */
 class WidgetConfigureActivity : Activity() {
@@ -52,10 +51,6 @@ class WidgetConfigureActivity : Activity() {
         val editBrowseBig = findViewById<EditText>(R.id.edit_browse_big)
         val editBrowseSmall = findViewById<EditText>(R.id.edit_browse_small)
         val editBrowseTodo = findViewById<EditText>(R.id.edit_browse_todo)
-        val editUrlSpL = findViewById<EditText>(R.id.edit_url_sp_l)
-        val editUrlSpS = findViewById<EditText>(R.id.edit_url_sp_s)
-        val editBrowseSpL = findViewById<EditText>(R.id.edit_browse_sp_l)
-        val editBrowseSpS = findViewById<EditText>(R.id.edit_browse_sp_s)
         val editTextSize = findViewById<EditText>(R.id.edit_text_size)
         val editLineSpacing = findViewById<EditText>(R.id.edit_line_spacing)
 
@@ -70,19 +65,6 @@ class WidgetConfigureActivity : Activity() {
             editBrowseBig.setText(WidgetPrefs.getBrowseBig(this, appWidgetId))
             editBrowseSmall.setText(WidgetPrefs.getBrowseSmall(this, appWidgetId))
             editBrowseTodo.setText(WidgetPrefs.getBrowseTodo(this, appWidgetId))
-            // 老版本保存的小部件还没有精大/精小这一项,回填默认地址,不用手动再填一遍。
-            editUrlSpL.setText(
-                WidgetPrefs.getUrlSpL(this, appWidgetId) ?: getString(R.string.example_url_sp_l)
-            )
-            editUrlSpS.setText(
-                WidgetPrefs.getUrlSpS(this, appWidgetId) ?: getString(R.string.example_url_sp_s)
-            )
-            editBrowseSpL.setText(
-                WidgetPrefs.getBrowseSpL(this, appWidgetId) ?: getString(R.string.example_browse_sp_l)
-            )
-            editBrowseSpS.setText(
-                WidgetPrefs.getBrowseSpS(this, appWidgetId) ?: getString(R.string.example_browse_sp_s)
-            )
             WidgetPrefs.getTextSize(this, appWidgetId)?.let { editTextSize.setText(formatNumber(it)) }
             WidgetPrefs.getLineSpacing(this, appWidgetId)?.let { editLineSpacing.setText(formatNumber(it)) }
             findViewById<TextView>(R.id.title_text).setText(R.string.edit_title)
@@ -99,10 +81,6 @@ class WidgetConfigureActivity : Activity() {
             val browseBig = editBrowseBig.text.toString().trim()
             val browseSmall = editBrowseSmall.text.toString().trim()
             val browseTodo = editBrowseTodo.text.toString().trim()
-            val urlSpL = editUrlSpL.text.toString().trim()
-            val urlSpS = editUrlSpS.text.toString().trim()
-            val browseSpL = editBrowseSpL.text.toString().trim()
-            val browseSpS = editBrowseSpS.text.toString().trim()
             val textSizeInput = editTextSize.text.toString().trim()
             val lineSpacingInput = editLineSpacing.text.toString().trim()
             if (name.isEmpty()) {
@@ -122,7 +100,6 @@ class WidgetConfigureActivity : Activity() {
                 this, appWidgetId, name,
                 urlBig, urlSmall, urlTodo,
                 browseBig, browseSmall, browseTodo,
-                urlSpL, urlSpS, browseSpL, browseSpS,
                 textSize, lineSpacing
             )
 
@@ -164,12 +141,6 @@ class WidgetConfigureActivity : Activity() {
         findViewById<RadioButton>(R.id.radio_browse_todo).setOnClickListener {
             openBrowse(editBrowseTodo.text.toString().trim(), getString(R.string.row_label_todo))
         }
-        findViewById<RadioButton>(R.id.radio_browse_sp_l).setOnClickListener {
-            openBrowse(editBrowseSpL.text.toString().trim(), getString(R.string.row_label_sp_l))
-        }
-        findViewById<RadioButton>(R.id.radio_browse_sp_s).setOnClickListener {
-            openBrowse(editBrowseSpS.text.toString().trim(), getString(R.string.row_label_sp_s))
-        }
 
         // 顶部浏览按钮上顺便显示各文件夹当前的图片数量(如 "大: 12"),
         // 数量统一从服务端的 /api/folders 一次拿全,拿不到就只显示分类名。
@@ -179,18 +150,14 @@ class WidgetConfigureActivity : Activity() {
     /** 当前输入框里的浏览地址和 API 地址,用来推断服务端地址并拉取各分类数量。 */
     private fun currentUrls(): List<String> = listOf(
         R.id.edit_browse_big, R.id.edit_browse_small, R.id.edit_browse_todo,
-        R.id.edit_browse_sp_l, R.id.edit_browse_sp_s, R.id.edit_url_big,
-        R.id.edit_url_small, R.id.edit_url_todo, R.id.edit_url_sp_l,
-        R.id.edit_url_sp_s
+        R.id.edit_url_big, R.id.edit_url_small, R.id.edit_url_todo
     ).map { findViewById<EditText>(it).text.toString().trim() }
 
-    /** 顶部五个浏览按钮 —— 对应的服务端文件夹 key —— 不带数量时的名称。 */
+    /** 顶部三个浏览按钮 —— 对应的服务端文件夹 key —— 不带数量时的名称。 */
     private val browseButtons = listOf(
         Triple(R.id.radio_browse_big, "Large_To_Remember", R.string.row_label_big),
         Triple(R.id.radio_browse_small, "Small_To_Remember", R.string.row_label_small),
         Triple(R.id.radio_browse_todo, "ToDo", R.string.row_label_todo),
-        Triple(R.id.radio_browse_sp_l, "Special_Picked_L", R.string.row_label_sp_l),
-        Triple(R.id.radio_browse_sp_s, "Special_Picked_S", R.string.row_label_sp_s),
     )
 
     private fun refreshBrowseCounts(urls: List<String>) {

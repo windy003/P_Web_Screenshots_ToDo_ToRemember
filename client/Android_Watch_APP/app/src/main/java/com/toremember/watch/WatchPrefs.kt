@@ -2,13 +2,11 @@ package com.toremember.watch
 
 import android.content.Context
 
-/** 最近一次成功从服务器拿到的五个数量。 */
+/** 最近一次成功从服务器拿到的三个数量。 */
 data class CachedCounts(
     val big: Int,
     val small: Int,
     val todo: Int,
-    val spL: Int,
-    val spS: Int,
     val updatedAt: Long,
 )
 
@@ -26,8 +24,6 @@ object WatchPrefs {
     private const val KEY_COUNT_BIG = "count_big"
     private const val KEY_COUNT_SMALL = "count_small"
     private const val KEY_COUNT_TODO = "count_todo"
-    private const val KEY_COUNT_SP_L = "count_sp_l"
-    private const val KEY_COUNT_SP_S = "count_sp_s"
     private const val KEY_UPDATED_AT = "updated_at"
     private const val KEY_LAST_REFRESH_AT = "last_refresh_at"
 
@@ -62,8 +58,6 @@ object WatchPrefs {
             big = prefs.getInt(KEY_COUNT_BIG, 0),
             small = prefs.getInt(KEY_COUNT_SMALL, 0),
             todo = prefs.getInt(KEY_COUNT_TODO, 0),
-            spL = prefs.getInt(KEY_COUNT_SP_L, 0),
-            spS = prefs.getInt(KEY_COUNT_SP_S, 0),
             updatedAt = updatedAt,
         )
     }
@@ -88,17 +82,13 @@ object WatchPrefs {
         big: Int,
         small: Int,
         todo: Int,
-        spL: Int,
-        spS: Int,
         timeMillis: Long = System.currentTimeMillis(),
     ): CachedCounts {
-        val cached = CachedCounts(big, small, todo, spL, spS, timeMillis)
+        val cached = CachedCounts(big, small, todo, timeMillis)
         prefs(context).edit()
             .putInt(KEY_COUNT_BIG, big)
             .putInt(KEY_COUNT_SMALL, small)
             .putInt(KEY_COUNT_TODO, todo)
-            .putInt(KEY_COUNT_SP_L, spL)
-            .putInt(KEY_COUNT_SP_S, spS)
             .putLong(KEY_UPDATED_AT, timeMillis)
             .apply()
         return cached
