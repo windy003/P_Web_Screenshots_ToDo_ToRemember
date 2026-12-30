@@ -2,10 +2,9 @@
 Win11 桌面仪表盘客户端。
 
 - 启动后在桌面上显示一个无边框、可拖动的白底紧凑小部件(样式照搬安卓桌面小部件):
-  顶部橙色标题(例如"融富府"),下面显示「大 / 小 / 待 / 精大 / 精小」;
-  名称形如 "融富府-大 / 融富府-小 / 融富府-待 / 融富府-精大 / 融富府-精小" 的文件夹
-  会自动合并到同一个标题下。已有"大/小"但没有"精大/精小"配置时,启动时会自动补齐
-  精大(Special_Picked_L)/精小(Special_Picked_S)这两个文件夹。
+  顶部橙色标题(例如"融富府"),下面显示「大 / 小 / 待」;
+  名称形如 "融富府-大 / 融富府-小 / 融富府-待" 的文件夹
+  会自动合并到同一个标题下。
   小部件位置会记住,下次启动自动恢复。
 - 仪表盘像桌面小部件一样工作:始终压在所有普通应用窗口的最底层(其它应用窗口盖在它上面,
   点击它也不会跳到其它窗口上面),按 Win+D 显示桌面时会自动恢复显示,而且不修改系统桌面
@@ -388,7 +387,7 @@ def get_desktop_icons_host_window():
 
 
 # 桌面小部件样式(和 Client\Android 的安卓桌面小部件保持一致):
-# 白底、紧凑排版,顶部橙色标题,下面「大 / 小 / 待 / 精大 / 精小」排成一列。
+# 白底、紧凑排版,顶部橙色标题,下面「大 / 小 / 待」排成一列。
 WIDGET_BG = "#FFFFFF"
 WIDGET_BORDER = "#D6D6D6"
 WIDGET_TITLE_COLOR = "#F57C00"
@@ -402,27 +401,29 @@ WIDGET_FONT = "Microsoft YaHei UI"
 WIDGET_FONT_SCALE_STEP = 0.1
 WIDGET_FONT_SCALE_MIN = 0.6
 WIDGET_FONT_SCALE_MAX = 3.0
-WIDGET_ROW_LABELS = ("大", "小", "待", "精大", "精小")
+WIDGET_ROW_LABELS = ("大", "小", "待")
 WIDGET_ROW_ORDER = {label: idx for idx, label in enumerate(WIDGET_ROW_LABELS)}
-# 所有行的名称(大/小/待/精大/精小)都用蓝色、数值都用红色(在 render_dashboard 里分开着色);
+# 所有行的名称(大/小/待)都用蓝色、数值都用红色(在 render_dashboard 里分开着色);
 # 这里的颜色仅作为其它场景的兜底。
 WIDGET_ROW_COLORS = {
     "大": WIDGET_ROW_BLUE,
     "小": WIDGET_ROW_BLUE,
     "待": WIDGET_ROW_BLUE,
-    "精大": WIDGET_ROW_BLUE,
-    "精小": WIDGET_ROW_BLUE,
 }
 
 
 def split_folder_row_name(name):
-    """把 "融富府-大" 拆成 ("融富府", "大");不符合 标题-大/小/待/精大/精小 的返回 (原名, None)。"""
+    """把 "融富府-大" 拆成 ("融富府", "大");不符合 标题-大/小/待 的返回 (原名, None)。
+    "标题-ToDo"/"标题-todo" 也当作 "标题-待" 处理。"""
     text = str(name or "").strip()
     for sep in ("-", "_", " "):
         for label in WIDGET_ROW_LABELS:
             suffix = sep + label
             if text.endswith(suffix) and text[: -len(suffix)].strip():
                 return text[: -len(suffix)].strip(), label
+        todo_suffix = sep + "todo"
+        if text.lower().endswith(todo_suffix) and text[: -len(todo_suffix)].strip():
+            return text[: -len(todo_suffix)].strip(), "待"
     return text, None
 
 
@@ -431,69 +432,11 @@ def infer_row_label_from_url(url):
     url_lower = str(url or "").lower()
     if "/todo" in url_lower:
         return "待"
-    if "special_picked_l" in url_lower:
-        return "精大"
-    if "special_picked_s" in url_lower:
-        return "精小"
     if "large" in url_lower:
         return "大"
     if "small" in url_lower:
         return "小"
     return None
-
-
-def url_server_base(url):
-    """取出 URL 的 协议://主机:端口,失败返回 None。"""
-    try:
-        parts = urlsplit(str(url).strip())
-        if parts.scheme and parts.netloc:
-            return f"{parts.scheme}://{parts.netloc}"
-    except Exception:
-        pass
-    return None
-
-
-def ensure_picked_folders(config):
-    """给已有"大/小"分组的配置自动补齐缺失的"精大/精小"文件夹(只在启动时调用一次)。
-
-    精大(Special_Picked_L)对应大,精小(Special_Picked_S)对应小;API 地址沿用同一服务器,
-    这样覆盖升级后不用手动去新建这两项就能直接在小部件里看到数量。
-    返回 True 表示配置有改动,需要写回 config.json。
-    """
-    icons = config.get("icons")
-    if not isinstance(icons, list):
-        return False
-    groups = {}
-    for item in icons:
-        if not isinstance(item, dict):
-            continue
-        name = item.get("name", "")
-        url = item.get("url", "")
-        title, label = split_folder_row_name(name)
-        if label is None:
-            label = infer_row_label_from_url(url)
-        if label is None:
-            continue
-        base = url_server_base(url)
-        if not base:
-            continue
-        groups.setdefault((title, base), {})[label] = item
-    changed = False
-    for (title, base), rows in groups.items():
-        for source_label, picked_label, folder_key in (
-            ("大", "精大", "Special_Picked_L"),
-            ("小", "精小", "Special_Picked_S"),
-        ):
-            if source_label in rows and picked_label not in rows:
-                new_item = {
-                    "id": str(uuid.uuid4()),
-                    "name": f"{title}-{picked_label}",
-                    "url": f"{base}/api/folders/{folder_key}/count",
-                }
-                icons.append(new_item)
-                rows[picked_label] = new_item
-                changed = True
-    return changed
 
 
 def make_icon_image(text, bg_color=ICON_BG_COLOR):
@@ -1177,8 +1120,9 @@ class TrayApp:
         return f"{label}: {self._row_value(fi)}"
 
     def _build_widget_groups(self):
-        """把 "融富府-大 / 融富府-小 / 融富府-待 / 融富府-精大 / 融富府-精小" 这类文件夹
-        合成一个小部件:标题 "融富府",下面按 大/小/待/精大/精小 排成一列显示。"""
+        """把 "融富府-大 / 融富府-小 / 融富府-待(或 -ToDo)" 这类文件夹
+        合成一个小部件:标题 "融富府" 只在顶部显示一次,下面按 大/小/待 排成一列显示。
+        同一标题的文件夹合并成一组,不再按服务器地址拆成多个重复标题。"""
         groups = {}
         order = []
         for fi in self.folder_icons:
@@ -1190,7 +1134,7 @@ class TrayApp:
                 row_label = fi.name or title
                 group_title = title or fi.name
             else:
-                key = (title, fi.target_base)
+                key = ("row", title)
                 row_label = label
                 group_title = title
             if key not in groups:
@@ -1267,8 +1211,8 @@ class TrayApp:
             title_lbl.pack(fill="x")
             self._bind_widget_interaction(title_lbl, self._show_widget_menu)
 
-            # 大/小/待/精大/精小(以及自定义行)全部排成一列,整列居中;
-            # 列内左对齐,这样"精大:"和"精小:"开头的"精"字上下对齐。
+            # 大/小/待(以及自定义行)全部排成一列,整列居中;
+            # 列内左对齐。
             rows_frame = tk.Frame(section, bg=WIDGET_BG)
             rows_frame.pack(fill="x")
             self._bind_widget_interaction(rows_frame, self._show_widget_menu)
@@ -1276,7 +1220,7 @@ class TrayApp:
             column = tk.Frame(rows_frame, bg=WIDGET_BG)
             self._bind_widget_interaction(column, self._show_widget_menu)
             for label, fi in group["rows"]:
-                # 每行拆成两个 Label:"大:"/"小:"/"待:"/"精大:"/"精小:" 用蓝色,
+                # 每行拆成两个 Label:"大:"/"小:"/"待:" 用蓝色,
                 # 后面的数值用红色;自定义单文件夹行同样按这个样式显示。
                 row_lbl = tk.Frame(column, bg=WIDGET_BG)
                 name_lbl = tk.Label(
@@ -1844,7 +1788,7 @@ class TrayApp:
 
     def run(self):
         debug_log(f"=== tray_app 启动,配置里有 {len(self.config['icons'])} 个文件夹 ===")
-        needs_save = ensure_picked_folders(self.config)
+        needs_save = False
         for i, item in enumerate(self.config["icons"]):
             if "id" not in item:
                 item["id"] = str(uuid.uuid4())
