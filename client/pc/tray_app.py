@@ -439,6 +439,39 @@ def infer_row_label_from_url(url):
     return None
 
 
+# 旧版本自动往配置里添加的"精大/精小"文件夹,现已取消该功能,启动时从配置里清掉。
+LEGACY_PICKED_FOLDER_KEYS = ("special_picked_l", "special_picked_s")
+LEGACY_PICKED_ROW_LABELS = ("精大", "精小")
+
+
+def is_legacy_picked_folder(item):
+    """判断配置里的文件夹条目是不是旧版"精大/精小"(Special_Picked_L/S)。"""
+    if not isinstance(item, dict):
+        return False
+    url_lower = str(item.get("url", "")).lower()
+    if any(key in url_lower for key in LEGACY_PICKED_FOLDER_KEYS):
+        return True
+    name = str(item.get("name", "")).strip()
+    return any(
+        name.endswith(sep + label)
+        for sep in ("-", "_", " ")
+        for label in LEGACY_PICKED_ROW_LABELS
+    )
+
+
+def remove_legacy_picked_folders(config):
+    """把旧版遗留的"精大/精小"条目从配置里删掉,小部件只保留 大/小/待。
+    返回 True 表示配置有改动,需要写回 config.json。"""
+    icons = config.get("icons")
+    if not isinstance(icons, list):
+        return False
+    kept = [item for item in icons if not is_legacy_picked_folder(item)]
+    if len(kept) == len(icons):
+        return False
+    config["icons"] = kept
+    return True
+
+
 def make_icon_image(text, bg_color=ICON_BG_COLOR):
     # 用更大的画布渲染,缩小到实际托盘尺寸时数字仍然清晰、显得更粗更大。
     # 256 是 Windows ICO 格式支持的最大尺寸,再大也没有意义。
@@ -593,6 +626,13 @@ class TrayApp:
             pass
 
         self.config = load_config()
+        # 旧版自动补齐的"精大/精小"条目现已取消:启动时清掉,并让窗口按 3 行重新自适应大小。
+        self._legacy_picked_removed = remove_legacy_picked_folders(self.config)
+        if self._legacy_picked_removed:
+            dashboard = self.config.get("dashboard")
+            if isinstance(dashboard, dict):
+                dashboard.pop("width", None)
+                dashboard.pop("height", None)
         self.folder_icons = []
         self.proxies = {}  # target_base -> LocalProxyServer
         self.ui_queue = queue.Queue()
@@ -1788,7 +1828,7 @@ class TrayApp:
 
     def run(self):
         debug_log(f"=== tray_app 启动,配置里有 {len(self.config['icons'])} 个文件夹 ===")
-        needs_save = False
+        needs_save = self._legacy_picked_removed
         for i, item in enumerate(self.config["icons"]):
             if "id" not in item:
                 item["id"] = str(uuid.uuid4())
