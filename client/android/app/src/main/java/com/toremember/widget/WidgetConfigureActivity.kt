@@ -39,6 +39,12 @@ class WidgetConfigureActivity : Activity() {
             return
         }
 
+        // 点击小部件会打开这里:顺手立即触发一次小部件刷新,不用等后台服务的下一分钟定时刷新。
+        // 新建小部件时配置还没保存,不在此刷新。
+        if (WidgetPrefs.getName(this, appWidgetId) != null) {
+            ImageCountWidgetProvider.updateWidget(this, AppWidgetManager.getInstance(this), appWidgetId)
+        }
+
         val editName = findViewById<EditText>(R.id.edit_name)
         val editUrlBig = findViewById<EditText>(R.id.edit_url_big)
         val editUrlSmall = findViewById<EditText>(R.id.edit_url_small)
