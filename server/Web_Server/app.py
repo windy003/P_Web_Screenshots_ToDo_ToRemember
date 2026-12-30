@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from dotenv import load_dotenv
-from flask import Flask, abort, jsonify, render_template, send_from_directory, url_for
+from flask import Flask, abort, jsonify, render_template, request, send_from_directory, url_for
 
 load_dotenv()
 
@@ -207,6 +207,12 @@ def browse(key):
     )
 
 
+def _is_android_request() -> bool:
+    """安卓手机端(客户端 GalleryActivity 的 WebView 以及手机浏览器)的
+    User-Agent 里都带 "Android"。安卓端全屏浏览时不提供"移到精"和"30d"功能。"""
+    return "android" in request.headers.get("User-Agent", "").lower()
+
+
 @app.route("/view/<key>/<int:index>")
 def view_image(key, index):
     path = get_releasing_path(key)
@@ -234,8 +240,8 @@ def view_image(key, index):
         total=len(images),
         prev_index=prev_index,
         next_index=next_index,
-        show_pick=key in SPECIAL_PICKED_FOR_KEY,
-        show_30d=key in THIRTY_DAYS_FOR_SPECIAL_KEY,
+        show_pick=key in SPECIAL_PICKED_FOR_KEY and not _is_android_request(),
+        show_30d=key in THIRTY_DAYS_FOR_SPECIAL_KEY and not _is_android_request(),
     )
 
 
@@ -279,7 +285,9 @@ def _push_undo(entry: dict) -> None:
 def pick_image(key, filename):
     """"移到精"按钮:把图片从当前文件夹的 releasing 挪进对应的精文件夹
     (大 -> Special_Picked_L,小 -> Special_Picked_S)的 releasing。
-    保留原修改时间,方便按新旧排序/清理;支持撤销。"""
+    保留原修改时间,方便按新旧排序/清理;支持撤销。安卓手机端不提供该功能。"""
+    if _is_android_request():
+        abort(403, description="安卓端不支持移到精")
     if not _is_plain_filename(filename):
         abort(400, description="非法文件名")
     target_key = SPECIAL_PICKED_FOR_KEY.get(key)
@@ -334,7 +342,9 @@ def _save_records(folder_path: Path, records: dict) -> None:
 def move_to_30d(key, filename):
     """精文件夹里的"30d"按钮:把图片从精文件夹的 releasing 挪进对应的 30d 文件夹
     (Special_Picked_L -> 30d_L,Special_Picked_S -> 30d_S),
-    并在该 30d 文件夹的 records.json 里记下加入日期。"""
+    并在该 30d 文件夹的 records.json 里记下加入日期。安卓手机端不提供该功能。"""
+    if _is_android_request():
+        abort(403, description="安卓端不支持 30d")
     if not _is_plain_filename(filename):
         abort(400, description="非法文件名")
     target_key = THIRTY_DAYS_FOR_SPECIAL_KEY.get(key)
