@@ -242,6 +242,9 @@ def view_image(key, index):
         next_index=next_index,
         show_pick=key in SPECIAL_PICKED_FOR_KEY and not _is_android_request(),
         show_30d=key in THIRTY_DAYS_FOR_SPECIAL_KEY and not _is_android_request(),
+        # 安卓端全屏浏览时,"大/小"文件夹提供"3天后"按钮(把图片挪回父文件夹重新等 3 天);
+        # ToDo/精文件夹是立刻显示的,不走 3 天流程,不显示这个按钮。
+        show_postpone=key not in IMMEDIATE_FOLDER_KEYS and _is_android_request(),
     )
 
 
@@ -266,7 +269,7 @@ def _unique_name(dir_path: Path, filename: str) -> str:
 
 def _finalize_undo_entry(entry: dict) -> None:
     """一步操作被挤出撤销栈(超过 UNDO_MAX_STEPS)后彻底定型:
-    删除操作这时才真正从磁盘上抹掉暂存的文件;移到精的操作本来就已经是
+    删除操作这时才真正从磁盘上抹掉暂存的文件;移到精/3天后的操作本来就已经是
     最终状态,不用处理。"""
     if entry["action"] == "delete":
         base_path = get_folder_path(entry["key"])
@@ -371,6 +374,44 @@ def move_to_30d(key, filename):
     return jsonify({"ok": True, "filename": dest_name, "date": today})
 
 
+@app.route("/api/postpone/<key>/<path:filename>", methods=["POST"])
+def postpone(key, filename):
+    """"3天后"按钮:把图片从 releasing 挪回最上层文件夹(父文件夹),重置修改时间,
+    回到流程最开始 —— 等再放满 3 天、且轮到当天的放出窗口,才会又出现在 releasing 里。
+    支持撤销。"""
+    if not _is_plain_filename(filename):
+        abort(400, description="非法文件名")
+    if key in IMMEDIATE_FOLDER_KEYS:
+        abort(400, description=f"'{key}' 不使用 3 天后机制,无法推迟")
+
+    releasing_path = get_releasing_path(key)
+    base_path = get_folder_path(key)
+
+    src = releasing_path / filename
+    if not src.is_file():
+        abort(404, description="图片不存在或已被处理")
+
+    original_mtime = src.stat().st_mtime
+
+    base_path.mkdir(parents=True, exist_ok=True)
+    dest_name = _unique_name(base_path, filename)
+    dest = base_path / dest_name
+
+    src.rename(dest)
+    now = time.time()
+    os.utime(dest, (now, now))  # 重置修改时间,让 3 天计时重新开始
+
+    _push_undo({
+        "action": "postpone",
+        "key": key,
+        "filename": filename,
+        "postponed_name": dest_name,
+        "mtime": original_mtime,
+    })
+
+    return jsonify({"ok": True, "undo_count": len(UNDO_STACK)})
+
+
 @app.route("/api/delete/<key>/<path:filename>", methods=["POST"])
 def delete_image(key, filename):
     """删除按钮:把图片挪进 .trash 暂存(而不是立刻从磁盘抹掉),这样撤销栈里
@@ -415,7 +456,7 @@ def undo_status():
 
 @app.route("/api/undo", methods=["POST"])
 def undo():
-    """撤销栈顶的一步操作(删除或移到精),把图片挪回 releasing。"""
+    """撤销栈顶的一步操作(删除、移到精或3天后),把图片挪回 releasing。"""
     if not UNDO_STACK:
         abort(400, description="没有可撤销的操作")
 
@@ -427,6 +468,8 @@ def undo():
 
     if entry["action"] == "delete":
         src = base_path / TRASH_DIR_NAME / entry["trash_name"]
+    elif entry["action"] == "postpone":
+        src = base_path / entry["postponed_name"]
     else:  # pick:从对应的精文件夹挪回原来所在的文件夹
         src = get_releasing_path(entry["target"]) / entry["picked_name"]
 

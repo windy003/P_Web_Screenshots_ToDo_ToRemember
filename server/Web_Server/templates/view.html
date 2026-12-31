@@ -43,6 +43,9 @@
             {% if show_30d %}
             <button id="thirtyd-btn" class="ov-btn round thirtyd" type="button">30d</button>
             {% endif %}
+            {% if show_postpone %}
+            <button id="postpone-btn" class="ov-btn round postpone" type="button">3天后</button>
+            {% endif %}
             <button id="undo-btn" class="ov-btn round undo" type="button" disabled>撤销</button>
           </div>
           <div class="panel-actions-row">
@@ -368,6 +371,32 @@
           .catch(function () {
             thirtydBtn.disabled = false;
             thirtydBtn.textContent = "30d";
+            alert("操作失败,请重试");
+          });
+      });
+    }
+
+    var postponeBtn = document.getElementById("postpone-btn");
+    if (postponeBtn) {
+      postponeBtn.addEventListener("click", function () {
+        postponeBtn.disabled = true;
+        postponeBtn.textContent = "…";
+        fetch("{{ url_for('postpone', key=key, filename=filename) }}", { method: "POST" })
+          .then(function (resp) {
+            if (!resp.ok) throw new Error("postpone failed");
+            return resp.json();
+          })
+          .then(function () {
+            {% if next_index is not none %}
+              // 当前这张挪走后,后面的图片都会往前挪一位,原来的位置现在就是下一张
+              window.location.href = "{{ url_for('view_image', key=key, index=index) }}";
+            {% else %}
+              window.location.href = "{{ url_for('browse', key=key) }}";
+            {% endif %}
+          })
+          .catch(function () {
+            postponeBtn.disabled = false;
+            postponeBtn.textContent = "3天后";
             alert("操作失败,请重试");
           });
       });

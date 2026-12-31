@@ -45,6 +45,10 @@ python -m venv .venv
   保留原修改时间,支持撤销。`ToDo` 和两个精文件夹本身不支持这个操作。
   两个精文件夹每天 8:00 由 `Move_To_3_Days_Later_Script` 清理,各自最多保留 50 张
   (从最旧的删)。
+- `POST /api/postpone/<key>/<filename>` "3天后"按钮(安卓端全屏页提供,大/小文件夹)调用的接口:
+  把图片从 `releasing` 挪回父文件夹(该分类的文件夹根目录)并重置修改时间,重新开始 3 天计时;
+  3 天后由 `Move_To_3_Days_Later_Script` 按原有流程挪进 `Reached_3_Days` 再匀速放出。支持撤销。
+  `ToDo` 和两个精文件夹不走 3 天流程,不支持该操作。
 - `POST /api/delete/<key>/<filename>` "删除"按钮调用的接口:把图片挪进 `.trash` 暂存,
   支持撤销;`.trash` 每天 8:00 检查,超过 50 张时从最早删除的开始清掉,只留 50 张。
 

@@ -297,6 +297,11 @@ body.viewer-body {
   font-weight: 600;
 }
 
+.ov-btn.postpone {
+  background: rgba(26, 115, 232, 0.9);
+  font-weight: 600;
+}
+
 .ov-btn.delete {
   background: rgba(217, 48, 37, 0.9);
   font-weight: 600;
